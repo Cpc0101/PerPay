@@ -116,7 +116,7 @@ describe("admin-customizable checkout display and copy", () => {
   it("omits the redundant default offset pill while keeping the breakdown ledger", () => {
     const { container } = render(<CheckoutApp initial={makeInitial(makeOrder())} />);
     expect(container.querySelector("[data-checkout-amount-hint]")).toBeNull();
-    expect(container.querySelector("[data-checkout-breakdown]")).toHaveTextContent("限时优惠");
+    expect(container.querySelector("[data-checkout-breakdown]")).toHaveTextContent("自动核对微调");
     expect(container.querySelector("[data-checkout-payment-instructions]")).toHaveClass(
       "md:col-start-3",
       "md:row-start-2",

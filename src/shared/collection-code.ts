@@ -26,28 +26,36 @@ export function formatAlipayYuanAmount(amountCents: number): string | null {
   return (amountCents / 100).toFixed(2);
 }
 
-/** Attach `amount` without rewriting host, case, or other query keys on the original payload. */
-function withAlipayAmountQuery(payload: string, yuan: string): string {
-  if (/([?&])amount=/i.test(payload)) {
-    return payload.replace(/([?&])amount=[^&#]*/i, `$1amount=${yuan}`);
+/** Set or replace one query key without rewriting host, case, or other keys. */
+function withAlipayQuery(payload: string, key: "amount" | "money", yuan: string): string {
+  const pattern = new RegExp(`([?&])${key}=[^&#]*`, "i");
+  if (pattern.test(payload)) {
+    return payload.replace(pattern, `$1${key}=${yuan}`);
   }
   const hashIndex = payload.indexOf("#");
   const base = hashIndex === -1 ? payload : payload.slice(0, hashIndex);
   const hash = hashIndex === -1 ? "" : payload.slice(hashIndex);
-  return `${base}${base.includes("?") ? "&" : "?"}amount=${yuan}${hash}`;
+  return `${base}${base.includes("?") ? "&" : "?"}${key}=${yuan}${hash}`;
+}
+
+/** Attach both `amount` and `money`; 经营码 often still ignores both. */
+function withAlipayAmountQueries(payload: string, yuan: string): string {
+  return withAlipayQuery(withAlipayQuery(payload, "amount", yuan), "money", yuan);
 }
 
 /**
  * Build the Alipay scan-intent scheme URL for a validated qr.alipay.com payload.
- * When `amountCents` is a payable amount, best-effort prefill via the QR `amount`
- * query and a scheme-level `money` param. 经营码 still often opens an empty,
- * editable amount field; callers must show the payable amount on the page.
+ * When `amountCents` is a payable amount, best-effort prefill via QR and scheme
+ * `amount` + `money` query params. 经营码 still often opens an empty, editable
+ * amount field; callers must show the payable amount on the page.
  */
 export function alipayQrLaunchUrl(value: string, amountCents?: number): string | null {
   if (collectionCodeError(value) !== null) return null;
   const yuan = amountCents === undefined ? null : formatAlipayYuanAmount(amountCents);
-  const qrcode = yuan ? withAlipayAmountQuery(value, yuan) : value;
+  const qrcode = yuan ? withAlipayAmountQueries(value, yuan) : value;
   const encoded = collectionCodeError(qrcode) === null ? qrcode : value;
   const scheme = `alipays://platformapi/startapp?saId=10000007&qrcode=${encodeURIComponent(encoded)}`;
-  return yuan ? `${scheme}&money=${encodeURIComponent(yuan)}` : scheme;
+  return yuan
+    ? `${scheme}&amount=${encodeURIComponent(yuan)}&money=${encodeURIComponent(yuan)}`
+    : scheme;
 }
