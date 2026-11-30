@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
 import type { AppDatabase } from "../database/database.ts";
@@ -14,6 +15,7 @@ export const SHOP_STATUSES = [
 ] as const;
 
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
+export type ShopOrigin = "perpay" | "qnq_history";
 
 const SHOP_STATUS_SET = new Set<string>(SHOP_STATUSES);
 
@@ -73,10 +75,11 @@ export interface ShopOrderRow {
   readonly checkout_status: CheckoutStatus;
   readonly shop_status: ShopStatus;
   readonly shop_status_source: "derived" | "manual";
+  readonly origin: ShopOrigin;
   readonly apple_processing: boolean;
   readonly display_code_suffix: string | null;
   readonly shop_note: string | null;
-  readonly checkout_url: string;
+  readonly checkout_url: string | null;
   readonly created_at: string;
   readonly expires_at: string;
   readonly closed_at: string | null;
@@ -108,6 +111,25 @@ function publicCheckoutUrl(publicOrigin: string, orderId: string): string {
   return `${publicOrigin.replace(/\/+$/, "")}/api/admin/v1/orders/${encodeURIComponent(orderId)}/checkout`;
 }
 
+const SHOP_ORDER_COLUMNS = `
+           COALESCE(o.order_id, s.order_id) AS order_id,
+           COALESCE(o.api_client_id, s.history_api_client_id) AS api_client_id,
+           COALESCE(o.merchant_order_no, s.history_merchant_order_no) AS merchant_order_no,
+           COALESCE(o.product_name, s.history_product_name) AS product_name,
+           COALESCE(o.requested_amount_cents, s.history_requested_amount_cents) AS requested_amount_cents,
+           COALESCE(o.payable_amount_cents, s.history_requested_amount_cents) AS payable_amount_cents,
+           o.received_amount_cents AS received_amount_cents,
+           COALESCE(o.payment_status, 'UNPAID') AS payment_status,
+           COALESCE(o.checkout_status, 'CLOSED') AS checkout_status,
+           COALESCE(o.expires_at, s.history_created_at) AS expires_at,
+           COALESCE(o.created_at, s.history_created_at) AS created_at,
+           s.shop_status AS overlay_shop_status,
+           s.apple_processing,
+           s.display_code_suffix,
+           s.shop_note,
+           s.closed_at AS overlay_closed_at,
+           COALESCE(s.source, 'perpay') AS source`;
+
 interface ListedRow {
   order_id: string;
   api_client_id: string;
@@ -125,9 +147,11 @@ interface ListedRow {
   display_code_suffix: string | null;
   shop_note: string | null;
   overlay_closed_at: number | bigint | null;
+  source: string | null;
 }
 
 function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrderRow {
+  const origin: ShopOrigin = row.source === "qnq_history" ? "qnq_history" : "perpay";
   const overlay = row.overlay_shop_status && SHOP_STATUS_SET.has(row.overlay_shop_status)
     ? (row.overlay_shop_status as ShopStatus)
     : null;
@@ -151,10 +175,11 @@ function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrde
     checkout_status: row.checkout_status,
     shop_status: shopStatus,
     shop_status_source: overlay ? "manual" : "derived",
+    origin,
     apple_processing: Number(row.apple_processing ?? 0) === 1,
     display_code_suffix: row.display_code_suffix,
     shop_note: row.shop_note,
-    checkout_url: publicCheckoutUrl(publicOrigin, row.order_id),
+    checkout_url: origin === "qnq_history" ? null : publicCheckoutUrl(publicOrigin, row.order_id),
     created_at: iso(Number(row.created_at))!,
     expires_at: iso(Number(row.expires_at))!,
     closed_at: iso(row.overlay_closed_at === null || row.overlay_closed_at === undefined
@@ -162,6 +187,28 @@ function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrde
       : Number(row.overlay_closed_at)),
     allowed_transitions: allowedTransitions(shopStatus),
   };
+}
+
+function listWhere(
+  alias: "payment" | "history",
+  input: { readonly apiClientId?: string; readonly q?: string },
+): { readonly sql: string; readonly parameters: Array<string | number> } {
+  const where = ["1 = 1"];
+  const parameters: Array<string | number> = [];
+  if (input.apiClientId) {
+    where.push(alias === "payment" ? "o.api_client_id = ?" : "s.history_api_client_id = ?");
+    parameters.push(input.apiClientId);
+  }
+  if (input.q) {
+    if (alias === "payment") {
+      where.push("(o.merchant_order_no LIKE ? OR o.product_name LIKE ? OR o.order_id LIKE ?)");
+    } else {
+      where.push("(s.history_merchant_order_no LIKE ? OR s.history_product_name LIKE ? OR s.order_id LIKE ?)");
+    }
+    const pattern = `%${input.q.replaceAll("%", "").replaceAll("_", "")}%`;
+    parameters.push(pattern, pattern, pattern);
+  }
+  return { sql: where.join(" AND "), parameters };
 }
 
 export function listShopOrders(
@@ -176,49 +223,48 @@ export function listShopOrders(
   },
 ): readonly ShopOrderRow[] {
   return database.read((connection) => {
-    const where = ["1 = 1"];
-    const parameters: Array<string | number> = [];
-    if (input.apiClientId) {
-      where.push("o.api_client_id = ?");
-      parameters.push(input.apiClientId);
-    }
-    if (input.q) {
-      where.push("(o.merchant_order_no LIKE ? OR o.product_name LIKE ? OR o.order_id LIKE ?)");
-      const pattern = `%${input.q.replaceAll("%", "").replaceAll("_", "")}%`;
-      parameters.push(pattern, pattern, pattern);
-    }
+    const payment = listWhere("payment", input);
+    const history = listWhere("history", input);
     const rows = connection
       .prepare(
-        `SELECT
-           o.order_id,
-           o.api_client_id,
-           o.merchant_order_no,
-           o.product_name,
-           o.requested_amount_cents,
-           o.payable_amount_cents,
-           o.received_amount_cents,
-           o.payment_status,
-           o.checkout_status,
-           o.expires_at,
-           o.created_at,
-           s.shop_status AS overlay_shop_status,
-           s.apple_processing,
-           s.display_code_suffix,
-           s.shop_note,
-           s.closed_at AS overlay_closed_at
-         FROM payment_orders o
-         LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
-         WHERE ${where.join(" AND ")}
-         ORDER BY o.created_at DESC, o.order_id DESC
+        `SELECT * FROM (
+           SELECT ${SHOP_ORDER_COLUMNS}
+           FROM payment_orders o
+           LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
+           WHERE ${payment.sql}
+           UNION ALL
+           SELECT ${SHOP_ORDER_COLUMNS}
+           FROM qnq_shop_orders s
+           LEFT JOIN payment_orders o ON o.order_id = s.order_id
+           WHERE o.order_id IS NULL AND ${history.sql}
+         )
+         ORDER BY created_at DESC, order_id DESC
          LIMIT 500`,
       )
-      .all(...parameters) as unknown as ListedRow[];
+      .all(...payment.parameters, ...history.parameters) as unknown as ListedRow[];
     const projected = rows.map((row) => projectRow(row, input.now, input.publicOrigin));
     const filtered = input.shopStatus
       ? projected.filter((row) => row.shop_status === input.shopStatus)
       : projected;
     return filtered.slice(0, input.limit);
   });
+}
+
+function loadShopRow(connection: DatabaseSync, orderId: string): ListedRow | undefined {
+  return connection
+    .prepare(
+      `SELECT ${SHOP_ORDER_COLUMNS}
+         FROM payment_orders o
+         LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
+         WHERE o.order_id = ?
+       UNION ALL
+       SELECT ${SHOP_ORDER_COLUMNS}
+         FROM qnq_shop_orders s
+         LEFT JOIN payment_orders o ON o.order_id = s.order_id
+         WHERE o.order_id IS NULL AND s.order_id = ?
+       LIMIT 1`,
+    )
+    .get(orderId, orderId) as unknown as ListedRow | undefined;
 }
 
 export function readShopOrder(
@@ -228,30 +274,7 @@ export function readShopOrder(
   publicOrigin: string,
 ): ShopOrderRow | null {
   return database.read((connection) => {
-    const row = connection
-      .prepare(
-        `SELECT
-           o.order_id,
-           o.api_client_id,
-           o.merchant_order_no,
-           o.product_name,
-           o.requested_amount_cents,
-           o.payable_amount_cents,
-           o.received_amount_cents,
-           o.payment_status,
-           o.checkout_status,
-           o.expires_at,
-           o.created_at,
-           s.shop_status AS overlay_shop_status,
-           s.apple_processing,
-           s.display_code_suffix,
-           s.shop_note,
-           s.closed_at AS overlay_closed_at
-         FROM payment_orders o
-         LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
-         WHERE o.order_id = ?`,
-      )
-      .get(orderId) as unknown as ListedRow | undefined;
+    const row = loadShopRow(connection, orderId);
     return row ? projectRow(row, now, publicOrigin) : null;
   });
 }
@@ -276,30 +299,7 @@ export function applyShopStatusPatch(
   },
 ): ShopTransitionResult {
   return database.write((connection) => {
-    const current = connection
-      .prepare(
-        `SELECT
-           o.order_id,
-           o.api_client_id,
-           o.merchant_order_no,
-           o.product_name,
-           o.requested_amount_cents,
-           o.payable_amount_cents,
-           o.received_amount_cents,
-           o.payment_status,
-           o.checkout_status,
-           o.expires_at,
-           o.created_at,
-           s.shop_status AS overlay_shop_status,
-           s.apple_processing,
-           s.display_code_suffix,
-           s.shop_note,
-           s.closed_at AS overlay_closed_at
-         FROM payment_orders o
-         LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
-         WHERE o.order_id = ?`,
-      )
-      .get(input.orderId) as unknown as ListedRow | undefined;
+    const current = loadShopRow(connection, input.orderId);
     if (!current) {
       return { ok: false, failure: { code: "order_not_found", message: "订单不存在" } };
     }
@@ -315,7 +315,11 @@ export function applyShopStatusPatch(
           },
         };
       }
-      if (input.patch.shop_status === "paid" && current.payment_status !== "CONFIRMED") {
+      if (
+        input.patch.shop_status === "paid" &&
+        projected.origin !== "qnq_history" &&
+        current.payment_status !== "CONFIRMED"
+      ) {
         return {
           ok: false,
           failure: {
@@ -345,8 +349,8 @@ export function applyShopStatusPatch(
     connection
       .prepare(
         `INSERT INTO qnq_shop_orders(
-           order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at, updated_at, updated_by
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at, updated_at, updated_by, source
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'perpay')
          ON CONFLICT(order_id) DO UPDATE SET
            shop_status = excluded.shop_status,
            apple_processing = excluded.apple_processing,
@@ -366,34 +370,11 @@ export function applyShopStatusPatch(
         input.now,
         input.actor.slice(0, 64),
       );
-    const updated = connection
-      .prepare(
-        `SELECT
-           o.order_id,
-           o.api_client_id,
-           o.merchant_order_no,
-           o.product_name,
-           o.requested_amount_cents,
-           o.payable_amount_cents,
-           o.received_amount_cents,
-           o.payment_status,
-           o.checkout_status,
-           o.expires_at,
-           o.created_at,
-           s.shop_status AS overlay_shop_status,
-           s.apple_processing,
-           s.display_code_suffix,
-           s.shop_note,
-           s.closed_at AS overlay_closed_at
-         FROM payment_orders o
-         LEFT JOIN qnq_shop_orders s ON s.order_id = o.order_id
-         WHERE o.order_id = ?`,
-      )
-      .get(input.orderId) as unknown as ListedRow;
+    const updated = loadShopRow(connection, input.orderId)!;
     return {
       ok: true,
       row: projectRow(updated, input.now, input.publicOrigin),
-      closeCheckout: nextStatus === "closed" && current.checkout_status === "OPEN",
+      closeCheckout: nextStatus === "closed" && current.checkout_status === "OPEN" && projected.origin !== "qnq_history",
     };
   });
 }

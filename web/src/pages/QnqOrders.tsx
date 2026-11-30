@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useLocation } from "react-router";
 import { Ticket } from "lucide-react";
 import { ListLayout } from "@/components/list-layout";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ import {
 } from "@/components/admin-empty";
 import { QueryView } from "@/components/request-state";
 import { useWorkspace } from "@/workspace";
+import { workspaceScope } from "@/lib/workspace-scope";
 import { money, dateTime } from "@/lib/format";
 import { Link } from "@/navigation";
 import {
@@ -63,7 +65,9 @@ function shopQueryKey(clientId: string | null, status: string, q: string) {
 }
 
 export default function QnqOrders() {
-  const { clientId } = useWorkspace();
+  const location = useLocation();
+  const workspace = useWorkspace();
+  const clientId = workspaceScope(location.pathname).clientId ? workspace.clientId : null;
   const queryClient = useQueryClient();
   const [status, setStatus] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -97,6 +101,8 @@ export default function QnqOrders() {
       paying: rows.filter((row) => row.shop_status === "paying").length,
       paid: rows.filter((row) => row.shop_status === "paid").length,
       minted: rows.filter((row) => row.shop_status === "minted").length,
+      redeemed: rows.filter((row) => row.shop_status === "redeemed").length,
+      closed: rows.filter((row) => row.shop_status === "closed").length,
       risk: rows.filter((row) => row.shop_status === "risk").length,
     };
   }, [query.data]);
@@ -111,8 +117,8 @@ export default function QnqOrders() {
               全能签订单
             </h2>
             <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              店主在这里看支付意图和状态流转。兑换码与 UDID 仍由全能签发放；关闭后全能签侧不再签名、不再接收上传。
-              不要在这里做 Apple 签名，也不要预生成一堆未用卡密。收银台地址使用配置的公网主机名。
+              店主在这里看支付意图和状态流转，不必先选网站。兑换码与 UDID 仍由全能签发放；关闭后全能签侧不再签名、不再接收上传。
+              不要在这里做 Apple 签名，也不要预生成一堆未用卡密。本站收银台订单与 QNQ 历史导入都会列出。
             </p>
           </div>
         </div>
@@ -121,6 +127,8 @@ export default function QnqOrders() {
           <Stat label="收款中" value={counts.paying} />
           <Stat label="已收款" value={counts.paid} />
           <Stat label="已发卡" value={counts.minted} />
+          <Stat label="已兑换" value={counts.redeemed} />
+          <Stat label="已关闭" value={counts.closed} />
           <Stat label="风控" value={counts.risk} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -186,7 +194,7 @@ export default function QnqOrders() {
                   <EmptyTitle>还没有全能签订单</EmptyTitle>
                 </EmptyHeader>
                 <EmptyContent>
-                  用户从全能签跳转收银台后，订单会出现在这里。未用卡密库存不会在本页出现。
+                  用户从全能签跳转收银台后，订单会出现在这里。QNQ 历史订单导入后也会列在本页。未用卡密库存不会在本页出现。
                 </EmptyContent>
               </Empty>
             )
@@ -218,12 +226,19 @@ function ShopRow({
   return (
     <tr className="border-t border-border align-top">
       <td className="px-3 py-3">
-        <Link to={"/orders/" + row.order_id} className="font-mono text-sky-400 hover:underline">
-          {row.merchant_order_no}
-        </Link>
+        {row.origin === "qnq_history" ? (
+          <span className="font-mono">{row.merchant_order_no}</span>
+        ) : (
+          <Link to={"/orders/" + row.order_id} className="font-mono text-sky-400 hover:underline">
+            {row.merchant_order_no}
+          </Link>
+        )}
         <div className="mt-1 text-xs text-muted-foreground">
-          <a href={row.checkout_url} className="hover:underline" target="_blank" rel="noreferrer">收银台</a>
-          {row.display_code_suffix ? ` · 码尾 ${row.display_code_suffix}` : ""}
+          {row.origin === "qnq_history" ? "历史导入" : null}
+          {row.origin !== "qnq_history" && row.checkout_url ? (
+            <a href={row.checkout_url} className="hover:underline" target="_blank" rel="noreferrer">收银台</a>
+          ) : null}
+          {row.display_code_suffix ? `${row.origin === "qnq_history" || row.checkout_url ? " · " : ""}码尾 ${row.display_code_suffix}` : ""}
         </div>
       </td>
       <td className="px-3 py-3">{row.product_name}</td>
@@ -231,12 +246,19 @@ function ShopRow({
       <td className="px-3 py-3">
         <div className="flex flex-wrap gap-1">
           <Badge variant={badgeVariant[row.shop_status]}>{SHOP_STATUS_LABELS[row.shop_status]}</Badge>
+          {row.origin === "qnq_history" ? <Badge variant="outline">历史导入</Badge> : null}
           {row.apple_processing ? <Badge variant="warning">设备处理中</Badge> : null}
         </div>
       </td>
       <td className="px-3 py-3 text-xs text-muted-foreground">
-        {row.payment_status === "CONFIRMED" ? "收款已确认" : row.payment_status === "DISPUTED" ? "收款有争议" : "待付款"}
-        <div>{row.checkout_status === "OPEN" ? "收银台开着" : row.checkout_status === "EXPIRED" ? "收银台过期" : "收银台关闭"}</div>
+        {row.origin === "qnq_history"
+          ? "非本站收款"
+          : row.payment_status === "CONFIRMED" ? "收款已确认" : row.payment_status === "DISPUTED" ? "收款有争议" : "待付款"}
+        <div>
+          {row.origin === "qnq_history"
+            ? "QNQ 历史"
+            : row.checkout_status === "OPEN" ? "收银台开着" : row.checkout_status === "EXPIRED" ? "收银台过期" : "收银台关闭"}
+        </div>
       </td>
       <td className="px-3 py-3 text-xs text-muted-foreground">{dateTime(row.created_at)}</td>
       <td className="px-3 py-3">

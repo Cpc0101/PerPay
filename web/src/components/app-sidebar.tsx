@@ -99,6 +99,16 @@ export function AppSidebar({
     global: true,
     active: section === item.section,
   }));
+  const mainItems = items.filter((item) => item.section === "overview" || item.section === "orders" || item.section === "work-items");
+  const qnqItems = items.filter((item) => item.section === "qnq");
+  const noticeItems = items.filter((item) => item.section === "notifications");
+  const globalItems = items.filter((item) =>
+    item.section === "settings" ||
+    item.section === "sites" ||
+    item.section === "reconciliation" ||
+    item.section === "system" ||
+    item.section === "audit",
+  );
   const sharedStatus = useOptionalSystemStatus();
   const statusNotice = sharedStatus?.checking
     ? sharedStatus.unavailable
@@ -130,7 +140,10 @@ export function AppSidebar({
       <div data-sidebar-scroll-body className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <SidebarContent className="flex-none overflow-visible lg:flex-1 lg:overflow-auto group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:py-2 group-data-[collapsible=icon]:[&_[data-slot=sidebar-group]]:py-0">
           <nav aria-label="主导航">
-            <NavMain items={items.slice(0, 4)} pathname={pathname} />
+            <NavMain items={mainItems} pathname={pathname} />
+          </nav>
+          <nav aria-label="全能签">
+            <NavSecondary items={qnqItems} pathname={pathname} label="全能签" className="p-0" />
           </nav>
           <nav aria-label="查看范围">
             <SidebarGroup>
@@ -148,7 +161,7 @@ export function AppSidebar({
         <SidebarFooter className="mt-auto shrink-0">
           <nav aria-label="全局管理">
             <NavSecondary
-              items={items.slice(5)}
+              items={globalItems}
               pathname={pathname}
               notice={statusNotice ?? null}
               updateAvailable={updateAvailable}
@@ -158,7 +171,7 @@ export function AppSidebar({
           </nav>
           <nav aria-label="设置导航" className="border-t border-sidebar-border pt-2">
             <NavSecondary
-              items={items.slice(4, 5)}
+              items={noticeItems}
               pathname={pathname}
               label={selection.clientId ? "当前网站" : undefined}
               className="p-0"
