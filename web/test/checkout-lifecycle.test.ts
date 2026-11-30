@@ -1242,7 +1242,7 @@ describe("mobile one-click Alipay launch", () => {
     expect(invalid.payment_instructions?.collection_code_payload).toBeUndefined();
   });
 
-  it("renders a direct alipays:// link after payload sync, copies exact payable amount, and guides WeChat/QQ browsers", async () => {
+  it("renders a direct alipays:// link after payload sync and guides WeChat/QQ browsers", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -1278,7 +1278,7 @@ describe("mobile one-click Alipay launch", () => {
       "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Famount%3D10.01%26money%3D10.01&amount=10.01&money=10.01",
     );
     expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
-      "支付宝无法锁定金额，打开后金额栏通常为空且可改",
+      "打开支付宝后金额已填入应付 ¥10.01",
     );
 
     // Clicking inside WeChat in-app browser prevents direct scheme jump and displays clear guidance
@@ -1299,7 +1299,7 @@ describe("mobile one-click Alipay launch", () => {
       uaSpy.mockRestore();
     }
 
-    // In a standard mobile browser, clicking copies the exact payable amount and shows launch feedback
+    // In a standard mobile browser, clicking launches Alipay without asking the buyer to paste
     const normalUaSpy = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1",
     );
@@ -1310,11 +1310,41 @@ describe("mobile one-click Alipay launch", () => {
         await Promise.resolve();
       });
       expect(container.querySelector("[data-checkout-action-feedback]")).toHaveTextContent(
-        "已复制应付金额 ¥10.01。金额栏通常为空且可改，请粘贴后付款",
+        "正在打开支付宝，请按应付 ¥10.01 付款",
       );
     } finally {
       normalUaSpy.mockRestore();
     }
+  });
+
+  it("uses the money-scan scheme when checkout includes an Alipay userId", async () => {
+    const orderWithUser: CheckoutViewOrder = {
+      ...initial().checkout!,
+      payment_instructions: {
+        payable_amount_cents: 2013,
+        currency: "CNY",
+        collection_code_payload: "https://qr.alipay.com/2m619195dtd6ttpgp5mmj45",
+        alipay_user_id: "2088532425276547",
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => response(orderWithUser)));
+    render(
+      createElement(CheckoutApp, {
+        initial: {
+          ...initial({ alipayLaunchAvailable: true }),
+          checkout: { ...initial().checkout!, payment_instructions: orderWithUser.payment_instructions },
+        },
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    const link = screen.getByRole("link", { name: "打开支付宝" });
+    expect(link).toHaveAttribute(
+      "href",
+      "alipays://platformapi/startapp?appId=20000123&actionType=scan&biz_data=" +
+        encodeURIComponent(JSON.stringify({ s: "money", u: "2088532425276547", a: "20.13" })),
+    );
   });
 
   it("omits the Alipay launch control when alipayLaunchAvailable is false or after order confirmation", () => {
@@ -1323,7 +1353,7 @@ describe("mobile one-click Alipay launch", () => {
     expect(screen.queryByRole("link", { name: "打开支付宝" })).not.toBeInTheDocument();
   });
 
-  it("routes deferred launch through controller.ensureLatest, copies synchronously, and fails closed on 503", async () => {
+  it("routes deferred launch through controller.ensureLatest and fails closed on 503", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -1338,8 +1368,7 @@ describe("mobile one-click Alipay launch", () => {
 
     const launchButton = screen.getByRole("button", { name: "打开支付宝" });
     fireEvent.click(launchButton);
-    // Clipboard copy starts synchronously inside the click handler before network settlement.
-    expect(writeText).toHaveBeenCalledWith("10.01");
+    expect(writeText).not.toHaveBeenCalled();
     expect(launchButton).toBeDisabled();
     expect(launchButton).toHaveAttribute("aria-busy", "true");
 

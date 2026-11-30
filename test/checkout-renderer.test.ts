@@ -374,6 +374,11 @@ describe("public checkout SSR", () => {
     );
     assert.equal(alipayQrLaunchUrl("javascript:alert(1)"), null);
     assert.equal(alipayQrLaunchUrl("alipays://platformapi/startapp?appId=20000123"), null);
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/2mJingYingCode", 2013, "2088532425276547"),
+      "alipays://platformapi/startapp?appId=20000123&actionType=scan&biz_data=" +
+        encodeURIComponent(JSON.stringify({ s: "money", u: "2088532425276547", a: "20.13" })),
+    );
   });
 
   it("applies site custom display flags, custom copy and global 404 copy on SSR without leaking hidden order numbers", () => {

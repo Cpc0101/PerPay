@@ -11264,6 +11264,10 @@ components:
           maxLength: 2331
           x-perpay-max-utf8-bytes: 2331
           description: The configured collection-code payload, bounded by QR Code version 40 ECC M byte capacity.
+        alipay_user_id:
+          type: string
+          pattern: '^2088[0-9]{12}$'
+          description: Payee Alipay userId used to open a money-scan scheme with the payable amount filled.
     FinancialDecisionRequest:
       type: object
       additionalProperties: false
