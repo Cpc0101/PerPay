@@ -11,6 +11,7 @@ import {
   ListChecks,
   ScrollText,
   Settings2,
+  Ticket,
   WalletCards,
 } from "lucide-react";
 import { Link } from "@/navigation";
@@ -51,6 +52,7 @@ function readSiteMenuDisclosure(context: string): SiteMenuDisclosure {
 export const navigation = [
   { section: "overview", url: "/", title: "总览", icon: LayoutDashboard },
   { section: "orders", url: "/orders", title: "订单", icon: ClipboardList },
+  { section: "qnq", url: "/qnq", title: "全能签", icon: Ticket },
   { section: "work-items", url: "/work-items", title: "待处理", icon: ListChecks },
   { section: "notifications", url: "/notifications", title: "通知", icon: Bell },
   { section: "settings", url: "/settings", title: "设置", icon: Settings2 },
