@@ -5159,4 +5159,17 @@ export const migrations: readonly Migration[] = [
         ON qnq_shop_orders(history_merchant_order_no, order_id);
     `,
   },
+  {
+    version: 54,
+    name: "qnq_shop_order_display_code",
+    sql: `
+      ALTER TABLE qnq_shop_orders
+        ADD COLUMN display_code TEXT CHECK (
+          display_code IS NULL OR (
+            length(display_code) BETWEEN 1 AND 32
+            AND display_code NOT GLOB '*[^A-Z0-9-]*'
+          )
+        );
+    `,
+  },
 ] as const;

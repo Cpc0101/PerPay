@@ -16,7 +16,7 @@ const selectedA = { pathname: "/system", search: "?selected_site=site_a" };
 
 describe("navigation selection stays separate from the actual workspace", () => {
   it.each([
-    "/qnq", "/qnq/", "/reconciliation", "/reconciliation/conflicts/conflict-id", "/system",
+    "/reconciliation", "/reconciliation/conflicts/conflict-id", "/system",
     "/sites", "/sites/new", "/sites/defaults", "/system/", "/audit", "/audit/core/event-id", "/audit/activity/event-id",
   ])("permits navigation memory on the global page %s", (pathname) => {
     expect(isGlobalNavigationPage(pathname)).toBe(true);
@@ -25,7 +25,7 @@ describe("navigation selection stays separate from the actual workspace", () => 
   });
 
   it.each([
-    "/", "/orders", "/orders/order-id", "/notifications", "/work-items",
+    "/", "/orders", "/orders/order-id", "/qnq", "/qnq/", "/notifications", "/work-items",
     "/settings", "/settings/display", "/sites/site_a/orders", "/sites/newish",
     "/system-old", "/system/details", "/reconciliation-old", "/sites/new/details",
   ])("does not treat %s as a global page with navigation memory", (pathname) => {
@@ -73,7 +73,7 @@ describe("fixed navigation sections and destinations", () => {
   it.each([
     ["overview", "/", "/sites/site_a"],
     ["orders", "/orders", "/sites/site_a/orders"],
-    ["qnq", "/qnq", "/qnq?selected_site=site_a"],
+    ["qnq", "/qnq", "/qnq"],
     ["work-items", "/work-items", "/sites/site_a/work-items"],
     ["notifications", "/notifications", "/sites/site_a/notifications"],
     ["settings", "/settings", "/sites/site_a/settings/basic"],
@@ -132,7 +132,7 @@ describe("switching a navigation selection", () => {
     expect(switchWorkspaceHref({ pathname: "/sites/site_a/settings/unknown" }, "site_b")).toBe("/sites/site_b/settings/basic");
   });
 
-  it.each(["/qnq", "/reconciliation", "/system", "/sites", "/sites/new", "/sites/defaults", "/audit", "/audit/core/event-id"])(
+  it.each(["/reconciliation", "/system", "/sites", "/sites/new", "/sites/defaults", "/audit", "/audit/core/event-id"])(
     "preserves the actual global page, query bytes and hash at %s", (pathname) => {
       const location = { pathname, search: "?q=hello%20world&selected_site=site_a&cursor=old&page=3&sort_by=created_at", hash: "#position" };
       const href = switchWorkspaceHref(location, "site_b");

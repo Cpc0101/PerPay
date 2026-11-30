@@ -145,6 +145,7 @@ export function AppSidebar({
           <nav aria-label="全能签">
             <NavSecondary items={qnqItems} pathname={pathname} label="全能签" className="p-0" />
           </nav>
+          {section === "qnq" ? null : (
           <nav aria-label="查看范围">
             <SidebarGroup>
               <SidebarGroupContent>
@@ -157,6 +158,7 @@ export function AppSidebar({
               </SidebarGroupContent>
             </SidebarGroup>
           </nav>
+          )}
         </SidebarContent>
         <SidebarFooter className="mt-auto shrink-0">
           <nav aria-label="全局管理">
