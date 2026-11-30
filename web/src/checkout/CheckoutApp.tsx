@@ -4,7 +4,7 @@ import {
   formatCheckoutTemplate,
   resolveCheckoutDisplay,
 } from "../../../src/shared/checkout-display";
-import { alipayQrLaunchUrl } from "../../../src/shared/collection-code";
+import { alipayLaunchFillsAmount, alipayQrLaunchUrl } from "../../../src/shared/collection-code";
 import { cn } from "cn";
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
@@ -101,8 +101,10 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
     ? alipayQrLaunchUrl(
         order.payment_instructions.collection_code_payload,
         payableCents,
+        order.payment_instructions.alipay_user_id,
       )
     : null;
+  const launchFillsAmount = alipayLaunchFillsAmount(directLaunchUrl);
   const canLaunchAlipay =
     showAlipayLaunch &&
     canPay &&
@@ -286,26 +288,23 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
     if (isAlipaySchemeBlockedBrowser(navigator.userAgent)) {
       event.preventDefault();
       void copyCheckoutAmount(exactPayableText);
-      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”，或保存二维码扫码付款。");
+      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”。");
       return;
     }
-    setLaunchHint(`正在打开支付宝。金额栏通常为空且可改，请粘贴 ${formattedAmount}；如未自动跳转，请保存二维码后扫码。`);
-    void copyCheckoutAmount(exactPayableText).then((copied) => {
-      if (copied && launchToken.current === token) {
-        setLaunchHint(`已复制应付金额 ${formattedAmount}。金额栏通常为空且可改，请粘贴后付款；如未自动跳转，请保存二维码后扫码。`);
-      }
-    });
+    setLaunchHint(
+      launchFillsAmount
+        ? `正在打开支付宝，请按应付 ${formattedAmount} 付款。`
+        : `正在打开支付宝，请按应付 ${formattedAmount} 付款；如未自动跳转，请保存二维码后扫码。`,
+    );
   }
   async function handleDeferredAlipayLaunch() {
     if (launchingAlipay || !canLaunchAlipay || state.unavailable || !initial.apiUrl) return;
     const token = ++launchToken.current;
     if (isAlipaySchemeBlockedBrowser(navigator.userAgent)) {
       void copyCheckoutAmount(exactPayableText);
-      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”，或保存二维码扫码付款。");
+      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”。");
       return;
     }
-    // Start clipboard copy synchronously while transient user activation is still live.
-    const copyPromise = copyCheckoutAmount(exactPayableText);
     setLaunchingAlipay(true);
     try {
       const latestSnapshot = await controller.ensureLatest();
@@ -327,6 +326,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
         ? alipayQrLaunchUrl(
             latest.payment_instructions.collection_code_payload,
             latest.payment_instructions.payable_amount_cents,
+            latest.payment_instructions.alipay_user_id,
           )
         : null;
       if (!url) {
@@ -340,17 +340,12 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
         return;
       }
       const latestCents = latest.payment_instructions!.payable_amount_cents;
-      const latestExact = (latestCents / 100).toFixed(2);
-      const copied =
-        latestExact === exactPayableText
-          ? await copyPromise
-          : await copyCheckoutAmount(latestExact);
       if (launchToken.current !== token) return;
       const latestFormatted = checkoutMoney(latestCents);
       setLaunchHint(
-        copied
-          ? `已复制应付金额 ${latestFormatted}。金额栏通常为空且可改，请粘贴后付款；如未自动跳转，请保存二维码后扫码。`
-          : `正在打开支付宝。金额栏通常为空且可改，请粘贴 ${latestFormatted}；如未自动跳转，请保存二维码后扫码。`,
+        alipayLaunchFillsAmount(url)
+          ? `正在打开支付宝，请按应付 ${latestFormatted} 付款。`
+          : `正在打开支付宝，请按应付 ${latestFormatted} 付款；如未自动跳转，请保存二维码后扫码。`,
       );
       navigateToAlipayScheme(url);
     } catch {
@@ -871,6 +866,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                                 qrSource={qrSource}
                                 formattedAmount={formattedAmount}
                                 amountIntegerDigits={amountIntegerDigits}
+                                amountFilled={launchFillsAmount}
                                 finalFocus={qrExpandButton}
                                 onImageError={() => {
                                   setQrFailed(true);

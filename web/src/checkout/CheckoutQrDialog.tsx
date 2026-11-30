@@ -16,6 +16,7 @@ export default function CheckoutQrDialog({
   qrSource,
   formattedAmount,
   amountIntegerDigits,
+  amountFilled,
   onImageError,
   finalFocus,
 }: {
@@ -24,6 +25,7 @@ export default function CheckoutQrDialog({
   qrSource: string;
   formattedAmount: string;
   amountIntegerDigits: number;
+  amountFilled?: boolean;
   onImageError: () => void;
   finalFocus?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -63,7 +65,7 @@ export default function CheckoutQrDialog({
               {formattedAmount}
             </p>
             <DialogDescription>
-              支付宝无法锁定金额，金额栏通常为空且可改。请按此金额填写，付错不会自动确认。
+              {`请按应付 ${formattedAmount} 付款，付错不会自动确认。`}
             </DialogDescription>
           </div>
         </div>

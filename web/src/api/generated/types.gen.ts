@@ -1224,6 +1224,7 @@ export type PublicPaymentInstructions = {
     payable_amount_cents: number;
     currency: 'CNY';
     collection_code_payload: string;
+    alipay_user_id?: string;
 };
 export type FinancialDecisionRequest = {
     financial_operation_id: ResourceId;

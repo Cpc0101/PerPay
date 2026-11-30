@@ -233,6 +233,7 @@ export interface PublicPaymentInstructions {
   readonly payableAmountCents: number;
   readonly currency: Currency;
   readonly collectionCodePayload: string;
+  readonly alipayUserId?: string;
 }
 
 /** Authenticated order data, including the deterministically reconstructed checkout reference. */

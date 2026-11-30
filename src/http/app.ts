@@ -132,7 +132,12 @@ import {
   type RuntimeSecretName,
 } from "../settings/index.ts";
 import { SettingsFieldError } from "../settings/validation.ts";
-import { collectionCodeError } from "../shared/collection-code.ts";
+import {
+  ALIPAY_COLLECTION_USER_ID_METADATA_KEY,
+  alipayQrLaunchUrl,
+  collectionCodeError,
+  parseAlipayUserId,
+} from "../shared/collection-code.ts";
 import { APP_VERSION } from "../version.ts";
 import { OfficialUpdateChecker, UpdateCheckUnavailable } from "../update/checker.ts";
 import { SelfUpdateError, SelfUpdateService, selfUpdateApplyRequestSchema } from "../update/self-update.ts";
@@ -687,7 +692,13 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     requirePaymentEntryReady(dependencies, dependencies.orders.publicCheckoutOrderId(context.req.param("token")));
     let svg: string;
     try {
-      svg = collectionCodeCache.render(checkout.paymentInstructions.collectionCodePayload);
+      const instructions = checkout.paymentInstructions;
+      const launch = alipayQrLaunchUrl(
+        instructions.collectionCodePayload,
+        instructions.payableAmountCents,
+        instructions.alipayUserId,
+      );
+      svg = collectionCodeCache.render(launch ?? instructions.collectionCodePayload);
     } catch (error) {
       if (!(error instanceof CollectionCodeRenderError)) throw error;
       throw new HttpApiError(
@@ -4358,6 +4369,9 @@ function serializePublicCheckout(checkout: PublicCheckoutProjection) {
             payable_amount_cents: checkout.paymentInstructions.payableAmountCents,
             currency: checkout.paymentInstructions.currency,
             collection_code_payload: checkout.paymentInstructions.collectionCodePayload,
+            ...(checkout.paymentInstructions.alipayUserId
+              ? { alipay_user_id: checkout.paymentInstructions.alipayUserId }
+              : {}),
           },
     checkout: {
       status: checkout.checkout.status,
@@ -4805,8 +4819,35 @@ function administratorEndpoint(context: Context<AppEnvironment>, suffix: string)
   return "/api/admin/v1" + (clientId ? "/sites/" + encodeURIComponent(clientId) : "") + suffix;
 }
 
+function readAlipayCollectionUserId(dependencies: AppDependencies): string | null {
+  try {
+    const value = dependencies.database.read((connection) => {
+      const row = connection
+        .prepare("SELECT value FROM system_metadata WHERE key = ?")
+        .get(ALIPAY_COLLECTION_USER_ID_METADATA_KEY) as { value?: string } | undefined;
+      return row?.value;
+    });
+    return parseAlipayUserId(value);
+  } catch {
+    return null;
+  }
+}
+
+function attachAlipayCollectionUser(
+  checkout: PublicCheckoutProjection,
+  dependencies: AppDependencies,
+): PublicCheckoutProjection {
+  if (!checkout.paymentInstructions) return checkout;
+  const alipayUserId = readAlipayCollectionUserId(dependencies);
+  if (!alipayUserId) return checkout;
+  return {
+    ...checkout,
+    paymentInstructions: { ...checkout.paymentInstructions, alipayUserId },
+  };
+}
+
 function publicCheckout(dependencies: AppDependencies, token: string): PublicCheckoutProjection {
-  const checkout = dependencies.orders.publicCheckout(token);
+  const checkout = attachAlipayCollectionUser(dependencies.orders.publicCheckout(token), dependencies);
   if (!checkout.returnUrl || !dependencies.database.read(hasEpaySchema)) return checkout;
   const orderId = dependencies.orders.publicCheckoutOrderId(token);
   if (!dependencies.database.read(connection => readEpayOrder(connection, orderId))) return checkout;

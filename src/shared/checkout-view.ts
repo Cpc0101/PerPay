@@ -5,7 +5,7 @@ import {
   normalizeCheckoutOptionalText,
   type PublicCheckoutDisplay,
 } from "./checkout-display.ts";
-import { collectionCodeError } from "./collection-code.ts";
+import { collectionCodeError, parseAlipayUserId } from "./collection-code.ts";
 import type { CheckoutVerification } from "./checkout-verification.ts";
 export type CheckoutViewState =
   | "UNPAID"
@@ -28,6 +28,7 @@ export interface CheckoutViewOrder {
     payable_amount_cents: number;
     currency: "CNY";
     collection_code_payload?: string;
+    alipay_user_id?: string;
   } | null;
   checkout: {
     status: "OPEN" | "CLOSED" | "EXPIRED";
@@ -200,6 +201,9 @@ export function parseCheckoutPayload(payload: unknown, internalReturnUrl?: strin
             ...(typeof instructions.collection_code_payload === "string" &&
             collectionCodeError(instructions.collection_code_payload) === null
               ? { collection_code_payload: instructions.collection_code_payload }
+              : {}),
+            ...(parseAlipayUserId(instructions.alipay_user_id)
+              ? { alipay_user_id: instructions.alipay_user_id as string }
               : {}),
           },
     checkout: {

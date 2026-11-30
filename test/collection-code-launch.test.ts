@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  alipayLaunchFillsAmount,
+  alipayMoneyScanLaunchUrl,
   alipayQrLaunchUrl,
   formatAlipayYuanAmount,
+  parseAlipayUserId,
 } from "../src/shared/collection-code.ts";
 
 describe("alipayQrLaunchUrl amount prefill", () => {
@@ -48,6 +51,27 @@ describe("alipayQrLaunchUrl amount prefill", () => {
     assert.equal(
       alipayQrLaunchUrl("alipays://platformapi/startapp?appId=20000123", 100),
       null,
+    );
+  });
+
+  it("opens a money-scan scheme with payable cents filled when a userId is present", () => {
+    assert.equal(parseAlipayUserId("2088532425276547"), "2088532425276547");
+    assert.equal(parseAlipayUserId("2m619195dtd6ttpgp5mmj45"), null);
+    const url = alipayQrLaunchUrl(
+      "https://qr.alipay.com/2mJingYingCode",
+      2013,
+      "2088532425276547",
+    );
+    assert.equal(
+      url,
+      "alipays://platformapi/startapp?appId=20000123&actionType=scan&biz_data=" +
+        encodeURIComponent(JSON.stringify({ s: "money", u: "2088532425276547", a: "20.13" })),
+    );
+    assert.equal(alipayLaunchFillsAmount(url), true);
+    assert.equal(alipayMoneyScanLaunchUrl("not-a-user", 2013), null);
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/2mJingYingCode", 2013, "2m619195dtd6ttpgp5mmj45"),
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2F2mJingYingCode%3Famount%3D20.13%26money%3D20.13&amount=20.13&money=20.13",
     );
   });
 });

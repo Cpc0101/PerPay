@@ -109,7 +109,7 @@ describe("admin-customizable checkout display and copy", () => {
     // Exact payable amount is always preserved so buyers never mispay.
     expect(container.querySelector("[data-payable-amount]")).toHaveTextContent("¥19.01");
     expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
-      "请粘贴本页应付 ¥19.01",
+      "打开支付宝后按应付 ¥19.01 付款",
     );
   });
 
