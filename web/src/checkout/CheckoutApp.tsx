@@ -1039,7 +1039,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                           </span>
                         </div>
                         <div className="checkout-breakdown-row">
-                          <span className="text-muted-foreground">自动核对微调</span>
+                          <span className="text-muted-foreground">限时优惠</span>
                           <span className="tabular-nums text-foreground">
                             +{formattedAdjustment}
                           </span>
