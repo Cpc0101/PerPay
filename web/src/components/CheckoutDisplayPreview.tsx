@@ -590,7 +590,7 @@ export function CheckoutDisplayPreview({
                     </span>
                   </span>
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="text-muted-foreground">限时优惠</span>
+                    <span className="text-muted-foreground">自动核对微调</span>
                     <span className="tabular-nums text-foreground">
                       +{SAMPLE_OFFSET}
                     </span>

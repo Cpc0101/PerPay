@@ -1275,7 +1275,7 @@ describe("mobile one-click Alipay launch", () => {
     expect(link).toHaveClass("md:hidden");
     expect(link).toHaveAttribute(
       "href",
-      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Famount%3D10.01&money=10.01",
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Famount%3D10.01%26money%3D10.01&amount=10.01&money=10.01",
     );
     expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
       "支付宝无法锁定金额，打开后金额栏通常为空且可改",
