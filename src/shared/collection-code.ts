@@ -20,8 +20,34 @@ export function collectionCodeId(value: string): string | null {
   return COLLECTION_CODE_PATTERN.exec(value)?.[1] ?? null;
 }
 
-/** Build the Alipay scan-intent scheme URL for a validated qr.alipay.com payload. */
-export function alipayQrLaunchUrl(value: string): string | null {
+/** Yuan string Alipay amount fields accept, or null when cents cannot be a payable amount. */
+export function formatAlipayYuanAmount(amountCents: number): string | null {
+  if (!Number.isInteger(amountCents) || amountCents <= 0) return null;
+  return (amountCents / 100).toFixed(2);
+}
+
+/** Attach `amount` without rewriting host, case, or other query keys on the original payload. */
+function withAlipayAmountQuery(payload: string, yuan: string): string {
+  if (/([?&])amount=/i.test(payload)) {
+    return payload.replace(/([?&])amount=[^&#]*/i, `$1amount=${yuan}`);
+  }
+  const hashIndex = payload.indexOf("#");
+  const base = hashIndex === -1 ? payload : payload.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? "" : payload.slice(hashIndex);
+  return `${base}${base.includes("?") ? "&" : "?"}amount=${yuan}${hash}`;
+}
+
+/**
+ * Build the Alipay scan-intent scheme URL for a validated qr.alipay.com payload.
+ * When `amountCents` is a payable amount, best-effort prefill via the QR `amount`
+ * query and a scheme-level `money` param. 经营码 still often opens an empty,
+ * editable amount field; callers must show the payable amount on the page.
+ */
+export function alipayQrLaunchUrl(value: string, amountCents?: number): string | null {
   if (collectionCodeError(value) !== null) return null;
-  return `alipays://platformapi/startapp?saId=10000007&qrcode=${encodeURIComponent(value)}`;
+  const yuan = amountCents === undefined ? null : formatAlipayYuanAmount(amountCents);
+  const qrcode = yuan ? withAlipayAmountQuery(value, yuan) : value;
+  const encoded = collectionCodeError(qrcode) === null ? qrcode : value;
+  const scheme = `alipays://platformapi/startapp?saId=10000007&qrcode=${encodeURIComponent(encoded)}`;
+  return yuan ? `${scheme}&money=${encodeURIComponent(yuan)}` : scheme;
 }
