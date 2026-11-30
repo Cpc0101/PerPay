@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { AppDatabase } from "../database/database.ts";
-import { type ShopStatus } from "./shop-orders.ts";
+import {
+  displayCodeSuffix,
+  normalizeDisplayCode,
+  normalizeQnqProductName,
+  type ShopStatus,
+} from "./shop-orders.ts";
+
+export { displayCodeSuffix, normalizeDisplayCode, normalizeQnqProductName };
 
 export interface QnqHistoryOrder {
   readonly no: string;
@@ -18,6 +25,7 @@ export interface QnqHistoryOrder {
 
 export interface ImportHistoryResult {
   readonly imported: number;
+  readonly updated: number;
   readonly skipped: number;
   readonly orderIds: readonly string[];
 }
@@ -33,13 +41,6 @@ export function historyOrderId(merchantOrderNo: string): string {
     throw new Error(`generated history order id is not a UUID v4: ${id}`);
   }
   return id;
-}
-
-export function displayCodeSuffix(code: string | null | undefined): string | null {
-  if (!code) return null;
-  const compact = code.toUpperCase().replaceAll(/[^A-Z0-9]/g, "");
-  if (compact.length < 1) return null;
-  return compact.slice(-4);
 }
 
 export function mapQnqShopStatus(input: {
@@ -85,7 +86,7 @@ function insertHistoryRow(
     readonly now: number;
     readonly order: QnqHistoryOrder;
   },
-): "imported" | "skipped" {
+): "imported" | "updated" | "skipped" {
   const no = input.order.no.trim();
   if (!no) return "skipped";
   const existingPayment = connection
@@ -94,27 +95,50 @@ function insertHistoryRow(
   if (existingPayment) return "skipped";
   const orderId = historyOrderId(no);
   const existingOverlay = connection
-    .prepare("SELECT 1 AS ok FROM qnq_shop_orders WHERE order_id = ? OR history_merchant_order_no = ? LIMIT 1")
-    .get(orderId, no) as { ok: number } | undefined;
-  if (existingOverlay) return "skipped";
+    .prepare(
+      "SELECT order_id AS order_id, source AS source FROM qnq_shop_orders WHERE order_id = ? OR history_merchant_order_no = ? LIMIT 1",
+    )
+    .get(orderId, no) as { order_id: string; source: string } | undefined;
+  const closed = input.order.status.trim().toLowerCase() === "closed";
+  if (closed) {
+    if (existingOverlay?.source === "qnq_history") {
+      connection
+        .prepare("DELETE FROM qnq_shop_orders WHERE order_id = ? AND source = 'qnq_history'")
+        .run(existingOverlay.order_id);
+    }
+    return "skipped";
+  }
+  if (existingOverlay?.source === "perpay") return "skipped";
   const shopStatus = mapQnqShopStatus(input.order);
   const createdAt = parseTime(input.order.createdAt, input.now);
-  const closedAt = shopStatus === "closed" ? parseTime(input.order.closedAt, input.now) : null;
-  const productName = (input.order.packageName ?? "全能签").trim().slice(0, 128) || "全能签";
+  const productName = normalizeQnqProductName(input.order.packageName);
+  const code = normalizeDisplayCode(input.order.code);
+  const suffix = displayCodeSuffix(input.order.code);
+  if (existingOverlay) {
+    connection
+      .prepare(
+        `UPDATE qnq_shop_orders
+            SET display_code = ?, display_code_suffix = ?, history_product_name = ?,
+                updated_at = ?, updated_by = ?
+          WHERE order_id = ?`,
+      )
+      .run(code, suffix, productName, input.now, input.actor.slice(0, 64), existingOverlay.order_id);
+    return "updated";
+  }
   connection
     .prepare(
       `INSERT INTO qnq_shop_orders(
-         order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at,
+         order_id, shop_status, apple_processing, display_code, display_code_suffix, shop_note, closed_at,
          updated_at, updated_by, source, history_api_client_id, history_merchant_order_no,
          history_product_name, history_requested_amount_cents, history_created_at
-       ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, 'qnq_history', ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, 0, ?, ?, ?, NULL, ?, ?, 'qnq_history', ?, ?, ?, ?, ?)`,
     )
     .run(
       orderId,
       shopStatus,
-      displayCodeSuffix(input.order.code),
+      code,
+      suffix,
       shopNote(input.order),
-      closedAt,
       input.now,
       input.actor.slice(0, 64),
       input.apiClientId,
@@ -124,6 +148,13 @@ function insertHistoryRow(
       createdAt,
     );
   return "imported";
+}
+
+export function purgeClosedQnqHistoryOrdersOnConnection(connection: DatabaseSync): number {
+  const result = connection
+    .prepare("DELETE FROM qnq_shop_orders WHERE source = 'qnq_history' AND shop_status = 'closed'")
+    .run();
+  return Number(result.changes ?? 0);
 }
 
 export function importQnqHistoryOrders(
@@ -139,6 +170,7 @@ export function importQnqHistoryOrders(
   const actor = (input.actor ?? "qnq-import").slice(0, 64);
   return database.write((connection) => {
     let imported = 0;
+    let updated = 0;
     let skipped = 0;
     const orderIds: string[] = [];
     for (const order of input.orders) {
@@ -151,11 +183,14 @@ export function importQnqHistoryOrders(
       if (result === "imported") {
         imported += 1;
         orderIds.push(historyOrderId(order.no.trim()));
+      } else if (result === "updated") {
+        updated += 1;
+        orderIds.push(historyOrderId(order.no.trim()));
       } else {
         skipped += 1;
       }
     }
-    return { imported, skipped, orderIds };
+    return { imported, updated, skipped, orderIds };
   });
 }
 
@@ -171,6 +206,7 @@ export function importQnqHistoryOrdersOnConnection(
   const now = input.now ?? Date.now();
   const actor = (input.actor ?? "qnq-import").slice(0, 64);
   let imported = 0;
+  let updated = 0;
   let skipped = 0;
   const orderIds: string[] = [];
   connection.exec("BEGIN IMMEDIATE");
@@ -185,6 +221,9 @@ export function importQnqHistoryOrdersOnConnection(
       if (result === "imported") {
         imported += 1;
         orderIds.push(historyOrderId(order.no.trim()));
+      } else if (result === "updated") {
+        updated += 1;
+        orderIds.push(historyOrderId(order.no.trim()));
       } else {
         skipped += 1;
       }
@@ -194,5 +233,5 @@ export function importQnqHistoryOrdersOnConnection(
     connection.exec("ROLLBACK");
     throw error;
   }
-  return { imported, skipped, orderIds };
+  return { imported, updated, skipped, orderIds };
 }

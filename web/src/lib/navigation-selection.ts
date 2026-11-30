@@ -47,7 +47,7 @@ function selectionScope(clientId: string | null): WorkspaceScope {
 
 /** Only these pages may remember a site without changing their global API scope. */
 export function isGlobalNavigationPage(pathname: string): boolean {
-  return /^\/(?:qnq|reconciliation(?:\/[^/]+\/[^/]+)?|ledger(?:\/[^/]+)?|audit(?:\/[^/]+\/[^/]+)?|system|sites(?:\/(?:new|defaults))?)\/?$/.test(pathname);
+  return /^\/(?:reconciliation(?:\/[^/]+\/[^/]+)?|ledger(?:\/[^/]+)?|audit(?:\/[^/]+\/[^/]+)?|system|sites(?:\/(?:new|defaults))?)\/?$/.test(pathname);
 }
 
 export function navigationSelection(location: NavigationLocation): WorkspaceScope {
@@ -106,7 +106,8 @@ function selectionSearch(search: string, clientId: string | null): string {
 }
 
 export function sidebarHref(section: NavigationSection, selection: WorkspaceScope): string {
-  if (section === "qnq" || section === "reconciliation" || section === "ledger" || section === "system" || section === "audit" || section === "sites") {
+  if (section === "qnq") return "/qnq";
+  if (section === "reconciliation" || section === "ledger" || section === "system" || section === "audit" || section === "sites") {
     return "/" + section + selectionSearch("", selection.clientId);
   }
   if (section === "overview") return selection.base || "/";

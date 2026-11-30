@@ -4,7 +4,7 @@
 
 本 fork 在 PerPay 后台增加「全能签」店主订单列表，用来替代 QNQ 网页后台里几乎不可用的订单管理。兑换码发放、UDID、Apple 签名仍留在全能签。
 
-店主入口是 `/admin/qnq/`，不必先在「查看范围」里找网站 ID。网站设置 / 订单 / 对账仍走原来的范围切换。
+店主入口是 `/admin/qnq/`。该页不显示「查看范围」；网站设置 / 订单 / 对账仍走原来的范围切换。列表展示完整兑换码，并可用兑换码搜索。
 
 ## 店内状态
 
@@ -30,7 +30,7 @@
 
 ## 历史导入
 
-QNQ `qnq.db` 里已有的订单可以写入 `qnq_shop_orders` 覆盖层（`source=qnq_history`），**不**写入 `payment_orders`。状态映射：`paid`（已绑码+UDID）→ `redeemed`，`ready` → `redeemed`，`closed` → `closed`。兑换码只保留码尾，不复制 UDID。
+QNQ `qnq.db` 里已有的订单可以写入 `qnq_shop_orders` 覆盖层（`source=qnq_history`），**不**写入 `payment_orders`。状态映射：`paid`（已绑码+UDID）→ `redeemed`，`ready` → `redeemed`。已关闭订单不导入、也不保留。兑换码写入 `display_code`（可搜索），不复制 UDID。套餐名「全能签尝鲜版」规范为「全能签40天」。
 
 ```
 node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json --api-client-id site_…

@@ -50,6 +50,13 @@ export const shopStatusPatchSchema = z
       .regex(/^[A-Z0-9]*$/)
       .nullable()
       .optional(),
+    display_code: z
+      .string()
+      .trim()
+      .max(32)
+      .regex(/^[A-Z0-9-]*$/)
+      .nullable()
+      .optional(),
     shop_note: z.string().trim().max(200).nullable().optional(),
   })
   .refine(
@@ -57,6 +64,7 @@ export const shopStatusPatchSchema = z
       value.shop_status !== undefined ||
       value.apple_processing !== undefined ||
       value.display_code_suffix !== undefined ||
+      value.display_code !== undefined ||
       value.shop_note !== undefined,
     { message: "至少需要一个可更新字段" },
   );
@@ -77,6 +85,7 @@ export interface ShopOrderRow {
   readonly shop_status_source: "derived" | "manual";
   readonly origin: ShopOrigin;
   readonly apple_processing: boolean;
+  readonly display_code: string | null;
   readonly display_code_suffix: string | null;
   readonly shop_note: string | null;
   readonly checkout_url: string | null;
@@ -102,6 +111,28 @@ export function allowedTransitions(status: ShopStatus): readonly ShopStatus[] {
   return ALLOWED_TRANSITIONS[status];
 }
 
+export function normalizeQnqProductName(name: string | null | undefined): string {
+  const raw = (name ?? "全能签").trim().slice(0, 128) || "全能签";
+  return raw.replaceAll("全能签尝鲜版", "全能签40天");
+}
+
+export function normalizeDisplayCode(code: string | null | undefined): string | null {
+  if (!code) return null;
+  const compact = code.toUpperCase().replaceAll(/[^A-Z0-9]/g, "");
+  if (compact.length < 1) return null;
+  if (compact.startsWith("QNQ") && compact.length === 15) {
+    return `QNQ-${compact.slice(3, 7)}-${compact.slice(7, 11)}-${compact.slice(11, 15)}`;
+  }
+  return compact.slice(0, 32);
+}
+
+export function displayCodeSuffix(code: string | null | undefined): string | null {
+  if (!code) return null;
+  const compact = code.toUpperCase().replaceAll(/[^A-Z0-9]/g, "");
+  if (compact.length < 1) return null;
+  return compact.slice(-4);
+}
+
 function iso(value: number | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   return new Date(value).toISOString();
@@ -125,6 +156,7 @@ const SHOP_ORDER_COLUMNS = `
            COALESCE(o.created_at, s.history_created_at) AS created_at,
            s.shop_status AS overlay_shop_status,
            s.apple_processing,
+           s.display_code,
            s.display_code_suffix,
            s.shop_note,
            s.closed_at AS overlay_closed_at,
@@ -144,6 +176,7 @@ interface ListedRow {
   created_at: number | bigint;
   overlay_shop_status: string | null;
   apple_processing: number | bigint | null;
+  display_code: string | null;
   display_code_suffix: string | null;
   shop_note: string | null;
   overlay_closed_at: number | bigint | null;
@@ -166,7 +199,7 @@ function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrde
     order_id: row.order_id,
     api_client_id: row.api_client_id,
     merchant_order_no: row.merchant_order_no,
-    product_name: row.product_name,
+    product_name: normalizeQnqProductName(row.product_name),
     requested_amount_cents: Number(row.requested_amount_cents),
     payable_amount_cents: Number(row.payable_amount_cents),
     received_amount_cents:
@@ -177,6 +210,7 @@ function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrde
     shop_status_source: overlay ? "manual" : "derived",
     origin,
     apple_processing: Number(row.apple_processing ?? 0) === 1,
+    display_code: row.display_code ?? (row.display_code_suffix ? row.display_code_suffix : null),
     display_code_suffix: row.display_code_suffix,
     shop_note: row.shop_note,
     checkout_url: origin === "qnq_history" ? null : publicCheckoutUrl(publicOrigin, row.order_id),
@@ -200,13 +234,23 @@ function listWhere(
     parameters.push(input.apiClientId);
   }
   if (input.q) {
-    if (alias === "payment") {
-      where.push("(o.merchant_order_no LIKE ? OR o.product_name LIKE ? OR o.order_id LIKE ?)");
-    } else {
-      where.push("(s.history_merchant_order_no LIKE ? OR s.history_product_name LIKE ? OR s.order_id LIKE ?)");
-    }
     const pattern = `%${input.q.replaceAll("%", "").replaceAll("_", "")}%`;
-    parameters.push(pattern, pattern, pattern);
+    const compact = input.q.toUpperCase().replaceAll(/[^A-Z0-9]/g, "");
+    const compactPattern = compact ? `%${compact}%` : pattern;
+    if (alias === "payment") {
+      where.push(`(
+        o.merchant_order_no LIKE ? OR o.product_name LIKE ? OR o.order_id LIKE ?
+        OR s.display_code LIKE ? OR s.display_code_suffix LIKE ?
+        OR REPLACE(COALESCE(s.display_code, ''), '-', '') LIKE ?
+      )`);
+    } else {
+      where.push(`(
+        s.history_merchant_order_no LIKE ? OR s.history_product_name LIKE ? OR s.order_id LIKE ?
+        OR s.display_code LIKE ? OR s.display_code_suffix LIKE ?
+        OR REPLACE(COALESCE(s.display_code, ''), '-', '') LIKE ?
+      )`);
+    }
+    parameters.push(pattern, pattern, pattern, pattern, pattern, compactPattern);
   }
   return { sql: where.join(" AND "), parameters };
 }
@@ -333,12 +377,18 @@ export function applyShopStatusPatch(
       input.patch.apple_processing === undefined
         ? projected.apple_processing
         : input.patch.apple_processing;
-    const suffix =
-      input.patch.display_code_suffix === undefined
-        ? projected.display_code_suffix
-        : input.patch.display_code_suffix === ""
+    const code =
+      input.patch.display_code === undefined
+        ? current.display_code
+        : input.patch.display_code === ""
           ? null
-          : input.patch.display_code_suffix;
+          : normalizeDisplayCode(input.patch.display_code);
+    const suffix =
+      input.patch.display_code_suffix !== undefined
+        ? (input.patch.display_code_suffix === "" ? null : input.patch.display_code_suffix)
+        : input.patch.display_code !== undefined
+          ? displayCodeSuffix(code)
+          : projected.display_code_suffix;
     const note =
       input.patch.shop_note === undefined
         ? projected.shop_note
@@ -349,12 +399,13 @@ export function applyShopStatusPatch(
     connection
       .prepare(
         `INSERT INTO qnq_shop_orders(
-           order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at, updated_at, updated_by, source
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'perpay')
+           order_id, shop_status, apple_processing, display_code_suffix, display_code, shop_note, closed_at, updated_at, updated_by, source
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'perpay')
          ON CONFLICT(order_id) DO UPDATE SET
            shop_status = excluded.shop_status,
            apple_processing = excluded.apple_processing,
            display_code_suffix = excluded.display_code_suffix,
+           display_code = excluded.display_code,
            shop_note = excluded.shop_note,
            closed_at = excluded.closed_at,
            updated_at = excluded.updated_at,
@@ -365,6 +416,7 @@ export function applyShopStatusPatch(
         nextStatus,
         appleProcessing ? 1 : 0,
         suffix,
+        code,
         note,
         closedAt,
         input.now,

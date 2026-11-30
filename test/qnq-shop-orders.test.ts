@@ -150,15 +150,17 @@ describe("QNQ shop order overlay", () => {
           },
         ],
       });
-      assert.equal(imported.imported, 3);
-      assert.equal(imported.skipped, 0);
+      assert.equal(imported.imported, 2);
+      assert.equal(imported.skipped, 1);
+      assert.equal(imported.updated, 0);
       const again = importQnqHistoryOrders(fixture.database, {
         apiClientId: "default",
         now: fixture.baseTime,
-        orders: [{ no: "QNQ20261130-1045", status: "paid" }],
+        orders: [{ no: "QNQ20261130-1045", status: "paid", code: "QNQ-HB6T-G5LL-DKD6", packageName: "全能签 330 天" }],
       });
       assert.equal(again.imported, 0);
-      assert.equal(again.skipped, 1);
+      assert.equal(again.updated, 1);
+      assert.equal(again.skipped, 0);
       const paymentCount = fixture.database.read((connection) =>
         (connection.prepare("SELECT COUNT(*) AS c FROM payment_orders").get() as { c: number | bigint }).c,
       );
@@ -168,17 +170,28 @@ describe("QNQ shop order overlay", () => {
       const listed = await fixture.app.request("/api/admin/v1/qnq/orders", { headers: { cookie: auth.cookie } });
       assert.equal(listed.status, 200);
       const rows = await responseData<Array<Record<string, unknown>>>(listed);
-      assert.equal(rows.length, 3);
+      assert.equal(rows.length, 2);
       const paid = rows.find((row) => row.merchant_order_no === "QNQ20261130-1045");
       const ready = rows.find((row) => row.merchant_order_no === "QNQ20261123-1028");
       const closed = rows.find((row) => row.merchant_order_no === "QNQ20261123-1025");
       assert.equal(paid?.shop_status, "redeemed");
       assert.equal(paid?.origin, "qnq_history");
       assert.equal(paid?.checkout_url, null);
+      assert.equal(paid?.display_code, "QNQ-HB6T-G5LL-DKD6");
       assert.equal(paid?.display_code_suffix, "DKD6");
+      assert.equal(paid?.product_name, "全能签 330 天");
       assert.equal(ready?.shop_status, "redeemed");
-      assert.equal(closed?.shop_status, "closed");
-      assert.equal(closed?.origin, "qnq_history");
+      assert.equal(ready?.product_name, "全能签40天");
+      assert.equal(closed, undefined);
+
+      const byCode = await fixture.app.request("/api/admin/v1/qnq/orders?q=DKD6", { headers: { cookie: auth.cookie } });
+      const codeRows = await responseData<Array<Record<string, unknown>>>(byCode);
+      assert.equal(codeRows.length, 1);
+      assert.equal(codeRows[0]?.merchant_order_no, "QNQ20261130-1045");
+      const byFull = await fixture.app.request("/api/admin/v1/qnq/orders?q=QNQ-C8AL-MP99-LC93", { headers: { cookie: auth.cookie } });
+      const fullRows = await responseData<Array<Record<string, unknown>>>(byFull);
+      assert.equal(fullRows.length, 1);
+      assert.equal(fullRows[0]?.merchant_order_no, "QNQ20261123-1028");
     });
   });
 });

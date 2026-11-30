@@ -36,6 +36,7 @@ export interface ShopOrder {
   shop_status_source: "derived" | "manual";
   origin: "perpay" | "qnq_history";
   apple_processing: boolean;
+  display_code: string | null;
   display_code_suffix: string | null;
   shop_note: string | null;
   checkout_url: string | null;
@@ -81,6 +82,7 @@ export async function patchShopOrder(
   body: {
     shop_status?: ShopStatus;
     apple_processing?: boolean;
+    display_code?: string | null;
     display_code_suffix?: string | null;
     shop_note?: string | null;
   },
