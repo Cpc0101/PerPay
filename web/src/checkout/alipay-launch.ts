@@ -26,15 +26,18 @@ function copyWithExecCommand(amountText: string): boolean {
 }
 
 export async function copyCheckoutAmount(amountText: string): Promise<boolean> {
+  // Copy while the click gesture is still live; the async Clipboard API often
+  // loses user activation once Alipay scheme navigation starts.
+  const synced = copyWithExecCommand(amountText);
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(amountText);
       return true;
     }
   } catch {
-    // Fall back to execCommand when async Clipboard API rejects (e.g. lost focus during app switch).
+    // Fall back to the synchronous copy when async Clipboard API rejects.
   }
-  return copyWithExecCommand(amountText);
+  return synced;
 }
 
 export function navigateToAlipayScheme(url: string): void {

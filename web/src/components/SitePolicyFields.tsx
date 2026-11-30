@@ -77,7 +77,7 @@ const SITE_DISPLAY_TOGGLES: ReadonlyArray<{
   {
     key: "checkout_show_amount_adjustment",
     label: "显示金额微调明细",
-    description: "在订单信息区展示原价与自动核对微调拆解；应付金额始终保留以防付错。",
+    description: "在订单信息区展示原价与限时优惠拆解；应付金额始终保留以防付错。",
   },
   {
     key: "checkout_show_qr_tools",

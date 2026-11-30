@@ -124,7 +124,7 @@ const MODULE_ITEMS: ReadonlyArray<{
     key: "checkout_show_amount_adjustment",
     label: "显示金额微调明细",
     shortLabel: "微调明细",
-    description: "展示原价与自动核对微调拆解。",
+    description: "展示原价与限时优惠拆解。",
     icon: SlidersHorizontal,
     previewState: "UNPAID",
   },
