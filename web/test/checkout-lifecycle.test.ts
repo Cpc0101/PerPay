@@ -1278,7 +1278,7 @@ describe("mobile one-click Alipay launch", () => {
       "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Famount%3D10.01%26money%3D10.01&amount=10.01&money=10.01",
     );
     expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
-      "打开支付宝后金额已填入应付 ¥10.01",
+      "打开支付宝后按应付 ¥10.01 付款",
     );
 
     // Clicking inside WeChat in-app browser prevents direct scheme jump and displays clear guidance
@@ -1328,7 +1328,7 @@ describe("mobile one-click Alipay launch", () => {
       },
     };
     vi.stubGlobal("fetch", vi.fn(async () => response(orderWithUser)));
-    render(
+    const { container } = render(
       createElement(CheckoutApp, {
         initial: {
           ...initial({ alipayLaunchAvailable: true }),
@@ -1345,6 +1345,12 @@ describe("mobile one-click Alipay launch", () => {
       "alipays://platformapi/startapp?appId=20000123&actionType=scan&biz_data=" +
         encodeURIComponent(JSON.stringify({ s: "money", u: "2088532425276547", a: "20.13" })),
     );
+    expect(link).not.toHaveClass("md:hidden");
+    expect(screen.queryByRole("img", { name: "用于支付此订单的支付宝付款二维码" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "放大二维码" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存二维码" })).not.toBeInTheDocument();
+    expect(container.querySelector("[data-qr-image]")).toBeNull();
+    expect(container.querySelector("[data-alipay-amount-unlocked]")).toBeNull();
   });
 
   it("omits the Alipay launch control when alipayLaunchAvailable is false or after order confirmation", () => {

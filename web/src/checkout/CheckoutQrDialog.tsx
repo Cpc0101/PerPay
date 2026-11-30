@@ -65,9 +65,7 @@ export default function CheckoutQrDialog({
               {formattedAmount}
             </p>
             <DialogDescription>
-              {amountFilled
-                ? `扫码后金额已填入应付 ${formattedAmount}，确认后付款即可。付错不会自动确认。`
-                : `请按应付 ${formattedAmount} 付款，付错不会自动确认。`}
+              {`请按应付 ${formattedAmount} 付款，付错不会自动确认。`}
             </DialogDescription>
           </div>
         </div>

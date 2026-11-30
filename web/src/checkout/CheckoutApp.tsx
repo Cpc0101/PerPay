@@ -105,16 +105,21 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
       )
     : null;
   const launchFillsAmount = alipayLaunchFillsAmount(directLaunchUrl);
+  const showQr = canPay && !launchFillsAmount;
   const canLaunchAlipay =
     showAlipayLaunch &&
     canPay &&
     (directLaunchUrl !== null || Boolean(initial.alipayLaunchAvailable));
+  const alipayLaunchClassName = cn(
+    "checkout-query-action h-auto min-h-10 flex-auto py-2",
+    !launchFillsAmount && "md:hidden",
+  );
   const qrSource =
     initial.qrUrl +
     (qrRetry
       ? (initial.qrUrl.includes("?") ? "&" : "?") + "retry=" + qrRetry
       : "");
-  const download = useQrDownload(qrImage, canPay && !qrFailed, systemName);
+  const download = useQrDownload(qrImage, showQr && !qrFailed, systemName);
   useEffect(() => {
     if (!canPay) {
       launchToken.current += 1;
@@ -288,21 +293,21 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
     if (isAlipaySchemeBlockedBrowser(navigator.userAgent)) {
       event.preventDefault();
       void copyCheckoutAmount(exactPayableText);
-      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”，或保存二维码扫码付款。");
+      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”。");
       return;
     }
-    if (launchFillsAmount) {
-      setLaunchHint(`正在打开支付宝，金额已填入应付 ${formattedAmount}。`);
-      return;
-    }
-    setLaunchHint(`正在打开支付宝，请按应付 ${formattedAmount} 付款；如未自动跳转，请保存二维码后扫码。`);
+    setLaunchHint(
+      launchFillsAmount
+        ? `正在打开支付宝，请按应付 ${formattedAmount} 付款。`
+        : `正在打开支付宝，请按应付 ${formattedAmount} 付款；如未自动跳转，请保存二维码后扫码。`,
+    );
   }
   async function handleDeferredAlipayLaunch() {
     if (launchingAlipay || !canLaunchAlipay || state.unavailable || !initial.apiUrl) return;
     const token = ++launchToken.current;
     if (isAlipaySchemeBlockedBrowser(navigator.userAgent)) {
       void copyCheckoutAmount(exactPayableText);
-      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”，或保存二维码扫码付款。");
+      setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”。");
       return;
     }
     setLaunchingAlipay(true);
@@ -344,7 +349,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
       const latestFormatted = checkoutMoney(latestCents);
       setLaunchHint(
         alipayLaunchFillsAmount(url)
-          ? `正在打开支付宝，金额已填入应付 ${latestFormatted}。`
+          ? `正在打开支付宝，请按应付 ${latestFormatted} 付款。`
           : `正在打开支付宝，请按应付 ${latestFormatted} 付款；如未自动跳转，请保存二维码后扫码。`,
       );
       navigateToAlipayScheme(url);
@@ -463,7 +468,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                   className={buttonVariants({
                     variant: "default",
                     size: "lg",
-                    className: "checkout-query-action h-auto min-h-10 flex-auto py-2 md:hidden",
+                    className: alipayLaunchClassName,
                   })}
                   data-alipay-launch
                   onClick={handleDirectAlipayLaunch}
@@ -475,7 +480,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                 <Button
                   variant="default"
                   size="lg"
-                  className="checkout-query-action h-auto min-h-10 flex-auto py-2 md:hidden"
+                  className={alipayLaunchClassName}
                   disabled={launchingAlipay || state.unavailable}
                   aria-busy={launchingAlipay || undefined}
                   data-alipay-launch
@@ -786,7 +791,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                       />
                     )}
                   </div>
-                  {canPay && (
+                  {canPay && !launchFillsAmount && (
                     <p
                       className="mx-auto mt-1 max-w-[22rem] text-center text-[0.8125rem] leading-relaxed text-muted-foreground text-balance md:max-w-none"
                       data-alipay-amount-unlocked
@@ -805,7 +810,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                     </p>
                   )}
                 </div>
-                {canPay && (
+                {showQr && (
                   <>
                     {qrFailed ? (
                       <Alert variant="destructive" data-checkout-qr-failed>
@@ -938,7 +943,9 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                       </span>
                       <span className="hidden md:inline">
                         {formatCheckoutTemplate(
-                          DEFAULT_CHECKOUT_COPY.paymentInstructionsDesktop,
+                          launchFillsAmount
+                            ? DEFAULT_CHECKOUT_COPY.paymentInstructionsMobileLaunch
+                            : DEFAULT_CHECKOUT_COPY.paymentInstructionsDesktop,
                           { amount: formattedAmount },
                         )}
                       </span>

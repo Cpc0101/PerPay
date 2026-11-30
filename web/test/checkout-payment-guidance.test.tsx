@@ -32,7 +32,7 @@ describe("checkout payment essentials", () => {
     expect(document.querySelector('[data-payable-amount]')).toHaveTextContent("¥10.01");
     expect(screen.getByRole("button", { name: "我已付款，查询状态" })).toBeVisible();
     expect(document.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
-      "打开支付宝后金额已填入应付 ¥10.01，确认后付款即可。付错不会自动确认。",
+      "打开支付宝后按应付 ¥10.01 付款。付错不会自动确认。",
     );
     expect(screen.queryByText(/请输入准确金额/)).not.toBeInTheDocument();
     expect(screen.queryByText(/付款后会自动查账确认/)).not.toBeInTheDocument();

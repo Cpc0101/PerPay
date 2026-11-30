@@ -7,13 +7,13 @@ export const DEFAULT_CHECKOUT_HELP_LABEL = "商家帮助" as const;
 
 export const DEFAULT_CHECKOUT_COPY = Object.freeze({
   paymentInstructionsDesktop:
-    "打开支付宝“扫一扫”，按应付 {amount} 付款。打开后金额已填入，无需手输。",
+    "打开支付宝“扫一扫”，严格按 {amount} 付款，切勿修改金额。",
   paymentInstructionsMobileLaunch:
-    "点“打开支付宝”或扫码，按应付 {amount} 付款；金额已填入，无需手输。",
+    "点“打开支付宝”，严格按 {amount} 付款",
   paymentInstructionsMobileScan:
-    "保存二维码后用支付宝扫码，按应付 {amount} 付款；金额已填入，无需手输。",
+    "保存二维码后用支付宝扫码，严格按 {amount} 付款",
   amountUnlockedHint:
-    "打开支付宝后金额已填入应付 {amount}，确认后付款即可。付错不会自动确认。",
+    "打开支付宝后按应付 {amount} 付款。付错不会自动确认。",
   adjustmentHintDesktop:
     "为自动核对已微调 +{offset}，请按此金额付款，无需改回原价",
   adjustmentHintMobile: "含核对微调 +{offset}，勿改金额",
