@@ -1345,12 +1345,10 @@ describe("mobile one-click Alipay launch", () => {
       "alipays://platformapi/startapp?appId=20000123&actionType=scan&biz_data=" +
         encodeURIComponent(JSON.stringify({ s: "money", u: "2088532425276547", a: "20.13" })),
     );
-    expect(link).not.toHaveClass("md:hidden");
-    expect(screen.queryByRole("img", { name: "用于支付此订单的支付宝付款二维码" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "放大二维码" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "保存二维码" })).not.toBeInTheDocument();
-    expect(container.querySelector("[data-qr-image]")).toBeNull();
-    expect(container.querySelector("[data-alipay-amount-unlocked]")).toBeNull();
+    expect(link).toHaveClass("md:hidden");
+    expect(container.querySelector("[data-qr-image]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "放大二维码" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "保存二维码" })).toBeVisible();
   });
 
   it("omits the Alipay launch control when alipayLaunchAvailable is false or after order confirmation", () => {

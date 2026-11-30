@@ -105,21 +105,16 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
       )
     : null;
   const launchFillsAmount = alipayLaunchFillsAmount(directLaunchUrl);
-  const showQr = canPay && !launchFillsAmount;
   const canLaunchAlipay =
     showAlipayLaunch &&
     canPay &&
     (directLaunchUrl !== null || Boolean(initial.alipayLaunchAvailable));
-  const alipayLaunchClassName = cn(
-    "checkout-query-action h-auto min-h-10 flex-auto py-2",
-    !launchFillsAmount && "md:hidden",
-  );
   const qrSource =
     initial.qrUrl +
     (qrRetry
       ? (initial.qrUrl.includes("?") ? "&" : "?") + "retry=" + qrRetry
       : "");
-  const download = useQrDownload(qrImage, showQr && !qrFailed, systemName);
+  const download = useQrDownload(qrImage, canPay && !qrFailed, systemName);
   useEffect(() => {
     if (!canPay) {
       launchToken.current += 1;
@@ -468,7 +463,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                   className={buttonVariants({
                     variant: "default",
                     size: "lg",
-                    className: alipayLaunchClassName,
+                    className: "checkout-query-action h-auto min-h-10 flex-auto py-2 md:hidden",
                   })}
                   data-alipay-launch
                   onClick={handleDirectAlipayLaunch}
@@ -480,7 +475,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                 <Button
                   variant="default"
                   size="lg"
-                  className={alipayLaunchClassName}
+                  className="checkout-query-action h-auto min-h-10 flex-auto py-2 md:hidden"
                   disabled={launchingAlipay || state.unavailable}
                   aria-busy={launchingAlipay || undefined}
                   data-alipay-launch
@@ -791,7 +786,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                       />
                     )}
                   </div>
-                  {canPay && !launchFillsAmount && (
+                  {canPay && (
                     <p
                       className="mx-auto mt-1 max-w-[22rem] text-center text-[0.8125rem] leading-relaxed text-muted-foreground text-balance md:max-w-none"
                       data-alipay-amount-unlocked
@@ -810,7 +805,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                     </p>
                   )}
                 </div>
-                {showQr && (
+                {canPay && (
                   <>
                     {qrFailed ? (
                       <Alert variant="destructive" data-checkout-qr-failed>
@@ -943,9 +938,7 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                       </span>
                       <span className="hidden md:inline">
                         {formatCheckoutTemplate(
-                          launchFillsAmount
-                            ? DEFAULT_CHECKOUT_COPY.paymentInstructionsMobileLaunch
-                            : DEFAULT_CHECKOUT_COPY.paymentInstructionsDesktop,
+                          DEFAULT_CHECKOUT_COPY.paymentInstructionsDesktop,
                           { amount: formattedAmount },
                         )}
                       </span>

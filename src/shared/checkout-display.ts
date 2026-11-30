@@ -9,7 +9,7 @@ export const DEFAULT_CHECKOUT_COPY = Object.freeze({
   paymentInstructionsDesktop:
     "打开支付宝“扫一扫”，严格按 {amount} 付款，切勿修改金额。",
   paymentInstructionsMobileLaunch:
-    "点“打开支付宝”，严格按 {amount} 付款",
+    "点“打开支付宝”或扫码，严格按 {amount} 付款",
   paymentInstructionsMobileScan:
     "保存二维码后用支付宝扫码，严格按 {amount} 付款",
   amountUnlockedHint:
