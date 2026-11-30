@@ -108,6 +108,9 @@ describe("admin-customizable checkout display and copy", () => {
     expect(container.querySelector("[data-checkout-layout]")).not.toHaveAttribute("data-two-column");
     // Exact payable amount is always preserved so buyers never mispay.
     expect(container.querySelector("[data-payable-amount]")).toHaveTextContent("¥19.01");
+    expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
+      "请粘贴本页应付 ¥19.01",
+    );
   });
 
   it("omits the redundant default offset pill while keeping the breakdown ledger", () => {

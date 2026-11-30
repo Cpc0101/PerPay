@@ -1275,7 +1275,10 @@ describe("mobile one-click Alipay launch", () => {
     expect(link).toHaveClass("md:hidden");
     expect(link).toHaveAttribute(
       "href",
-      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345",
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Famount%3D10.01&money=10.01",
+    );
+    expect(container.querySelector("[data-alipay-amount-unlocked]")).toHaveTextContent(
+      "支付宝无法锁定金额，打开后金额栏通常为空且可改",
     );
 
     // Clicking inside WeChat in-app browser prevents direct scheme jump and displays clear guidance
@@ -1307,7 +1310,7 @@ describe("mobile one-click Alipay launch", () => {
         await Promise.resolve();
       });
       expect(container.querySelector("[data-checkout-action-feedback]")).toHaveTextContent(
-        "已复制应付金额 ¥10.01，正在打开支付宝",
+        "已复制应付金额 ¥10.01。金额栏通常为空且可改，请粘贴后付款",
       );
     } finally {
       normalUaSpy.mockRestore();

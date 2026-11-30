@@ -1,5 +1,6 @@
 import { checkoutHelpUrl } from "../../../src/shared/checkout-help";
 import {
+  DEFAULT_CHECKOUT_COPY,
   formatCheckoutTemplate,
   resolveCheckoutDisplay,
 } from "../../../src/shared/checkout-display";
@@ -95,8 +96,12 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
     !!order?.payment_instructions &&
     state.qrAvailable &&
     !!initial.qrUrl;
+  const payableCents = order?.payment_instructions?.payable_amount_cents;
   const directLaunchUrl = order?.payment_instructions?.collection_code_payload
-    ? alipayQrLaunchUrl(order.payment_instructions.collection_code_payload)
+    ? alipayQrLaunchUrl(
+        order.payment_instructions.collection_code_payload,
+        payableCents,
+      )
     : null;
   const canLaunchAlipay =
     showAlipayLaunch &&
@@ -284,10 +289,10 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
       setLaunchHint("微信或 QQ 内置浏览器不支持直接唤起支付宝，请点击右上角选择“在浏览器打开”，或保存二维码扫码付款。");
       return;
     }
-    setLaunchHint(`正在打开支付宝，请严格按 ${formattedAmount} 付款；如未自动跳转，请保存二维码后扫码。`);
+    setLaunchHint(`正在打开支付宝。金额栏通常为空且可改，请粘贴 ${formattedAmount}；如未自动跳转，请保存二维码后扫码。`);
     void copyCheckoutAmount(exactPayableText).then((copied) => {
       if (copied && launchToken.current === token) {
-        setLaunchHint(`已复制应付金额 ${formattedAmount}，正在打开支付宝；如未自动跳转，请保存二维码后扫码。`);
+        setLaunchHint(`已复制应付金额 ${formattedAmount}。金额栏通常为空且可改，请粘贴后付款；如未自动跳转，请保存二维码后扫码。`);
       }
     });
   }
@@ -319,7 +324,10 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
         return;
       }
       const url = latest.payment_instructions?.collection_code_payload
-        ? alipayQrLaunchUrl(latest.payment_instructions.collection_code_payload)
+        ? alipayQrLaunchUrl(
+            latest.payment_instructions.collection_code_payload,
+            latest.payment_instructions.payable_amount_cents,
+          )
         : null;
       if (!url) {
         const refreshFailed =
@@ -341,8 +349,8 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
       const latestFormatted = checkoutMoney(latestCents);
       setLaunchHint(
         copied
-          ? `已复制应付金额 ${latestFormatted}，正在打开支付宝；如未自动跳转，请保存二维码后扫码。`
-          : `正在打开支付宝，请严格按 ${latestFormatted} 付款；如未自动跳转，请保存二维码后扫码。`,
+          ? `已复制应付金额 ${latestFormatted}。金额栏通常为空且可改，请粘贴后付款；如未自动跳转，请保存二维码后扫码。`
+          : `正在打开支付宝。金额栏通常为空且可改，请粘贴 ${latestFormatted}；如未自动跳转，请保存二维码后扫码。`,
       );
       navigateToAlipayScheme(url);
     } catch {
@@ -783,6 +791,16 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                       />
                     )}
                   </div>
+                  {canPay && (
+                    <p
+                      className="mx-auto mt-1 max-w-[22rem] text-center text-[0.8125rem] leading-relaxed text-muted-foreground text-balance md:max-w-none"
+                      data-alipay-amount-unlocked
+                    >
+                      {formatCheckoutTemplate(DEFAULT_CHECKOUT_COPY.amountUnlockedHint, {
+                        amount: formattedAmount,
+                      })}
+                    </p>
+                  )}
                   {customAdjustmentHint && (
                     <p
                       className="checkout-offset-pill"
@@ -915,12 +933,18 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
                   ) : (
                     <>
                       <span className="md:hidden">
-                        {canLaunchAlipay
-                          ? `点“打开支付宝”或扫码，严格按 ${formattedAmount} 付款`
-                          : `保存二维码后用支付宝扫码，严格按 ${formattedAmount} 付款`}
+                        {formatCheckoutTemplate(
+                          canLaunchAlipay
+                            ? DEFAULT_CHECKOUT_COPY.paymentInstructionsMobileLaunch
+                            : DEFAULT_CHECKOUT_COPY.paymentInstructionsMobileScan,
+                          { amount: formattedAmount },
+                        )}
                       </span>
                       <span className="hidden md:inline">
-                        打开支付宝“扫一扫”，严格按 {formattedAmount} 付款，切勿修改金额。
+                        {formatCheckoutTemplate(
+                          DEFAULT_CHECKOUT_COPY.paymentInstructionsDesktop,
+                          { amount: formattedAmount },
+                        )}
                       </span>
                     </>
                   )}

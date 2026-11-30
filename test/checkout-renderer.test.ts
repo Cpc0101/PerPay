@@ -360,6 +360,18 @@ describe("public checkout SSR", () => {
       alipayQrLaunchUrl("https://qr.alipay.com/fkx12345?t=1"),
       "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Ft%3D1",
     );
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/2mJingYingCode", 891),
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2F2mJingYingCode%3Famount%3D8.91&money=8.91",
+    );
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/fkx12345?t=1&amount=0.01", 1001),
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Ft%3D1%26amount%3D10.01&money=10.01",
+    );
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/fkx12345?t=1", 0),
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2Ffkx12345%3Ft%3D1",
+    );
     assert.equal(alipayQrLaunchUrl("javascript:alert(1)"), null);
     assert.equal(alipayQrLaunchUrl("alipays://platformapi/startapp?appId=20000123"), null);
   });

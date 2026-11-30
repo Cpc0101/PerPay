@@ -63,7 +63,7 @@ export default function CheckoutQrDialog({
               {formattedAmount}
             </p>
             <DialogDescription>
-              请严格按此金额付款，切勿修改金额或重复付款。
+              支付宝无法锁定金额，金额栏通常为空且可改。请按此金额填写，付错不会自动确认。
             </DialogDescription>
           </div>
         </div>
