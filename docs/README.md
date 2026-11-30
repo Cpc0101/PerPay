@@ -24,6 +24,7 @@
 | [原生 API 快速接入](integration-quickstart.md) | 请求签名、下单、收银台跳转、回调验签与幂等履约 |
 | [Node.js 调用端示例](../examples/node-client/README.md) | 零依赖可运行示例，支持原生、易支付 V1 与 V2 模式 |
 | [使用与接口参考](../USAGE.md) | 工作原理、查账与冷却机制、原生 API 完整字段与后台操作 |
+| [全能签订单（本 fork）](qnq-shop-orders.md) | 店主订单列表、店内状态流转；兑换码与 UDID 仍留在全能签 |
 | [业务错误码与重试](integration-errors.md) | HTTP 错误码分类、重试规范与故障恢复 |
 | [签名计算测试向量](signature-vectors.md) | 多语言客户端实现签名与验签时的校验样例 |
 | [OpenAPI 规范](../openapi.yaml) | 完整的管理 API 与原生业务 API Schema 定义 |

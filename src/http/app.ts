@@ -147,6 +147,13 @@ import { CollectionCodeRenderError, CollectionCodeSvgCache } from "./web/collect
 import { WEB_ASSET_PATHS, webAsset } from "./web/assets.ts";
 import { loadAdminFrontend } from "./web/admin.ts";
 import { type HttpErrorCode } from "./error-codes.ts";
+import {
+  applyShopStatusPatch,
+  listShopOrders,
+  shopStatusPatchSchema,
+  SHOP_STATUSES,
+  type ShopStatus,
+} from "../qnq/shop-orders.ts";
 import { systemAnalytics } from "./system-analytics.ts";
 import { AdminOperationError } from "../database/admin-operation-store.ts";
 import { adminRefundMarks, adminRefundMarkHistory, refundMarkRequestSchema, setAdminRefundMark } from "../database/admin-refund-mark-store.ts";
@@ -1159,6 +1166,76 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     dependencies.config.publicOrigin,
     dependencies.config.secureCookies,
   );
+
+  app.get("/api/admin/v1/qnq/orders", adminSession, (context) => {
+    const values = adminQuery(context);
+    const shopStatusRaw = values.get("shop_status");
+    const shopStatus = shopStatusRaw && (SHOP_STATUSES as readonly string[]).includes(shopStatusRaw)
+      ? shopStatusRaw as ShopStatus
+      : undefined;
+    if (shopStatusRaw && !shopStatus) {
+      throw new HttpApiError(422, "validation_failed", "shop_status 无效");
+    }
+    const limitRaw = Number(values.get("limit") ?? 50);
+    const limit = Number.isInteger(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
+    const q = (values.get("q") ?? "").trim().slice(0, 128);
+    const now = dependencies.clock?.() ?? Date.now();
+    const rows = listShopOrders(dependencies.database, {
+      ...(values.get("api_client_id") ? { apiClientId: values.get("api_client_id")! } : {}),
+      ...(shopStatus ? { shopStatus } : {}),
+      ...(q ? { q } : {}),
+      limit,
+      now,
+      publicOrigin: dependencies.config.publicOrigin,
+    });
+    return context.json({ data: rows });
+  });
+
+  app.post("/api/admin/v1/qnq/orders/:orderId/status", adminSession, financialWrite, async (context) => {
+    if (dependencies.demoMode) throw new HttpApiError(403, "demo_read_only", "当前操作不可用。");
+    requireCurrentSession(context, dependencies.identity);
+    const orderId = requireOrderId(context.req.param("orderId"));
+    const patch = await readJson(context, shopStatusPatchSchema, MAX_JSON_BODY_BYTES);
+    const now = dependencies.clock?.() ?? Date.now();
+    const result = applyShopStatusPatch(dependencies.database, {
+      orderId,
+      patch,
+      actor: context.get("adminSession").session.username,
+      now,
+      publicOrigin: dependencies.config.publicOrigin,
+    });
+    if (!result.ok) {
+      const status = result.failure.code === "order_not_found" ? 404 : result.failure.code === "validation_failed" ? 422 : 409;
+      throw new HttpApiError(status, result.failure.code, result.failure.message);
+    }
+    if (result.closeCheckout) {
+      const service = dependencies.sites
+        ? dependencies.orders.forSite(result.row.api_client_id)
+        : dependencies.orders;
+      try {
+        service.close(orderId);
+      } catch {
+        // Checkout may already be expired/closed; shop overlay still saved.
+      }
+    }
+    dependencies.database.write((connection) => {
+      appendAuditEvent(connection, {
+        occurredAt: now,
+        actorType: "ADMIN",
+        actorId: context.get("adminSession").session.username,
+        action: "qnq.shop_status_changed",
+        outcome: "SUCCESS",
+        subjectType: "order",
+        subjectId: orderId,
+        requestId: context.get("requestId"),
+        details: {
+          shop_status: result.row.shop_status,
+          apple_processing: result.row.apple_processing,
+        },
+      });
+    });
+    return context.json({ data: result.row });
+  });
 
   registerEpayRoutes(app, dependencies, {
     adminSession, financialWrite, readJson, readBody: readBodyLimited,

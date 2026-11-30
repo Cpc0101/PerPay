@@ -461,6 +461,7 @@ it('covers every registered site route with real foreign resources and scoped po
         // Authentication may refresh session activity; financial records and command results must not change.
         const domainState = () => f.database.read(db => JSON.stringify([
             'payment_orders', 'order_events', 'amount_slots', 'payment_matches', 'match_candidates',
+            'qnq_shop_orders',
             'financial_exceptions', 'financial_operations', 'ledger_entries', 'ledger_conflicts', 'outbox_events', 'webhook_targets',
             'webhook_deliveries', 'webhook_attempts', 'admin_refund_marks', 'admin_refund_mark_events',
             'admin_operation_log', 'admin_work_item_operations', 'admin_work_item_states',
@@ -499,6 +500,8 @@ it('covers every registered site route with real foreign resources and scoped po
             'GET /orders': { path: '/orders' + foreignOrderQuery, queryBoundaryOnly: true },
             'POST /orders/export': { path: '/orders/export' + foreignOrderQuery, body: exportBody, queryBoundaryOnly: true },
             'POST /test-payments': { path: '/test-payments' + foreignOrderQuery, body: testPayment, queryBoundaryOnly: true },
+            'GET /qnq/orders': { path: '/qnq/orders' + foreignOrderQuery, queryBoundaryOnly: true },
+            'POST /qnq/orders/:orderId/status': { path: `/qnq/orders/${foreign.paid.orderId}/status`, body: { shop_status: 'minted' } },
             'GET /orders/by-merchant-no/:merchantOrderNo': { path: '/orders/by-merchant-no/' + foreign.paid.merchantOrderNo },
             'GET /orders/:orderId': { path: '/orders/' + foreign.paid.orderId },
             'GET /orders/:orderId/checkout': { path: `/orders/${foreign.paid.orderId}/checkout`, successStatus: 302 },
@@ -595,6 +598,12 @@ it('covers every registered site route with real foreign resources and scoped po
                 assert.deepEqual(rows.map(row => row.order_id).sort(), localOrderIds);
                 assert.ok(rows.every(row => row.api_client_id === a.clientId));
                 assert.deepEqual(await data('/orders?q=' + foreign.paid.orderId), []);
+            },
+            'GET /qnq/orders': async () => {
+                const rows = await data<{ order_id: string; api_client_id: string }[]>('/qnq/orders');
+                assert.deepEqual(rows.map(row => row.order_id).sort(), localOrderIds);
+                assert.ok(rows.every(row => row.api_client_id === a.clientId));
+                assert.deepEqual(await data('/qnq/orders?q=' + foreign.paid.orderId), []);
             },
             'POST /orders/export': async () => {
                 const response = await request(a.clientId, '/orders/export', 'POST', exportBody);

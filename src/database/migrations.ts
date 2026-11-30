@@ -5075,4 +5075,29 @@ export const migrations: readonly Migration[] = [
         CHECK (dashboard_work_items_layout IN ('STACKED', 'SIDE_BY_SIDE'));
     `,
   },
+  {
+    version: 52,
+    name: "qnq_shop_order_overlay",
+    sql: `
+      CREATE TABLE qnq_shop_orders (
+        order_id TEXT PRIMARY KEY REFERENCES payment_orders(order_id),
+        shop_status TEXT NOT NULL CHECK (shop_status IN (
+          'queued','paying','paid','minted','redeemed','closed','risk'
+        )),
+        apple_processing INTEGER NOT NULL DEFAULT 0 CHECK (apple_processing IN (0, 1)),
+        display_code_suffix TEXT CHECK (
+          display_code_suffix IS NULL OR (
+            length(display_code_suffix) BETWEEN 1 AND 8
+            AND display_code_suffix NOT GLOB '*[^A-Z0-9]*'
+          )
+        ),
+        shop_note TEXT CHECK (shop_note IS NULL OR length(shop_note) BETWEEN 1 AND 200),
+        closed_at INTEGER CHECK (closed_at IS NULL OR closed_at >= 0),
+        updated_at INTEGER NOT NULL CHECK (updated_at >= 0),
+        updated_by TEXT CHECK (updated_by IS NULL OR length(updated_by) BETWEEN 1 AND 64)
+      ) STRICT;
+      CREATE INDEX qnq_shop_orders_status_updated_idx
+        ON qnq_shop_orders(shop_status, updated_at, order_id);
+    `,
+  },
 ] as const;
