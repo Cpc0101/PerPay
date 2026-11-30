@@ -34,10 +34,11 @@ export interface ShopOrder {
   checkout_status: "OPEN" | "CLOSED" | "EXPIRED";
   shop_status: ShopStatus;
   shop_status_source: "derived" | "manual";
+  origin: "perpay" | "qnq_history";
   apple_processing: boolean;
   display_code_suffix: string | null;
   shop_note: string | null;
-  checkout_url: string;
+  checkout_url: string | null;
   created_at: string;
   expires_at: string;
   closed_at: string | null;

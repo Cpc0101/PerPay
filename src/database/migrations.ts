@@ -5100,4 +5100,63 @@ export const migrations: readonly Migration[] = [
         ON qnq_shop_orders(shop_status, updated_at, order_id);
     `,
   },
+  {
+    version: 53,
+    name: "qnq_shop_order_history_overlay",
+    sql: `
+      CREATE TABLE qnq_shop_orders_v53 (
+        order_id TEXT PRIMARY KEY,
+        shop_status TEXT NOT NULL CHECK (shop_status IN (
+          'queued','paying','paid','minted','redeemed','closed','risk'
+        )),
+        apple_processing INTEGER NOT NULL DEFAULT 0 CHECK (apple_processing IN (0, 1)),
+        display_code_suffix TEXT CHECK (
+          display_code_suffix IS NULL OR (
+            length(display_code_suffix) BETWEEN 1 AND 8
+            AND display_code_suffix NOT GLOB '*[^A-Z0-9]*'
+          )
+        ),
+        shop_note TEXT CHECK (shop_note IS NULL OR length(shop_note) BETWEEN 1 AND 200),
+        closed_at INTEGER CHECK (closed_at IS NULL OR closed_at >= 0),
+        updated_at INTEGER NOT NULL CHECK (updated_at >= 0),
+        updated_by TEXT CHECK (updated_by IS NULL OR length(updated_by) BETWEEN 1 AND 64),
+        source TEXT NOT NULL DEFAULT 'perpay' CHECK (source IN ('perpay', 'qnq_history')),
+        history_api_client_id TEXT CHECK (
+          history_api_client_id IS NULL OR length(history_api_client_id) BETWEEN 1 AND 80
+        ),
+        history_merchant_order_no TEXT CHECK (
+          history_merchant_order_no IS NULL OR length(history_merchant_order_no) BETWEEN 1 AND 128
+        ),
+        history_product_name TEXT CHECK (
+          history_product_name IS NULL OR length(history_product_name) BETWEEN 1 AND 128
+        ),
+        history_requested_amount_cents INTEGER CHECK (
+          history_requested_amount_cents IS NULL OR history_requested_amount_cents >= 0
+        ),
+        history_created_at INTEGER CHECK (history_created_at IS NULL OR history_created_at >= 0),
+        CHECK (
+          source != 'qnq_history' OR (
+            history_api_client_id IS NOT NULL
+            AND history_merchant_order_no IS NOT NULL
+            AND history_product_name IS NOT NULL
+            AND history_requested_amount_cents IS NOT NULL
+            AND history_created_at IS NOT NULL
+          )
+        )
+      ) STRICT;
+      INSERT INTO qnq_shop_orders_v53(
+        order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at,
+        updated_at, updated_by, source
+      )
+      SELECT order_id, shop_status, apple_processing, display_code_suffix, shop_note, closed_at,
+             updated_at, updated_by, 'perpay'
+        FROM qnq_shop_orders;
+      DROP TABLE qnq_shop_orders;
+      ALTER TABLE qnq_shop_orders_v53 RENAME TO qnq_shop_orders;
+      CREATE INDEX qnq_shop_orders_status_updated_idx
+        ON qnq_shop_orders(shop_status, updated_at, order_id);
+      CREATE INDEX qnq_shop_orders_history_merchant_idx
+        ON qnq_shop_orders(history_merchant_order_no, order_id);
+    `,
+  },
 ] as const;

@@ -4,7 +4,7 @@
 
 本 fork 在 PerPay 后台增加「全能签」店主订单列表，用来替代 QNQ 网页后台里几乎不可用的订单管理。兑换码发放、UDID、Apple 签名仍留在全能签。
 
-不要把本分支部署到现网 `pay.minocc.top` / `/opt/perpay`，除非店主明确要求切换。
+店主入口是 `/admin/qnq/`，不必先在「查看范围」里找网站 ID。网站设置 / 订单 / 对账仍走原来的范围切换。
 
 ## 店内状态
 
@@ -28,9 +28,17 @@
 - IPA 上传、签名、`queued/processing/waiting_device`
 - 未用码批量库存（现网已 410，本页也不做）
 
+## 历史导入
+
+QNQ `qnq.db` 里已有的订单可以写入 `qnq_shop_orders` 覆盖层（`source=qnq_history`），**不**写入 `payment_orders`。状态映射：`paid`（已绑码+UDID）→ `redeemed`，`ready` → `redeemed`，`closed` → `closed`。兑换码只保留码尾，不复制 UDID。
+
+```
+node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json --api-client-id site_…
+```
+
 ## API
 
 - `GET /api/admin/v1/qnq/orders`
 - `POST /api/admin/v1/qnq/orders/:orderId/status`
 
-后台路径：`/admin/qnq/`（网站范围 `/admin/sites/:id/qnq/`）。
+后台路径：`/admin/qnq/`（侧栏「全能签」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。

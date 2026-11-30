@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { login, postFinancial, responseData, responseErrorCode, withHttpFixture } from "./reconciliation-http-fixture.ts";
+import { displayCodeSuffix, historyOrderId, importQnqHistoryOrders, mapQnqShopStatus } from "../src/qnq/import-history.ts";
 import { allowedTransitions, deriveShopStatus } from "../src/qnq/shop-orders.ts";
 
 describe("QNQ shop order overlay", () => {
@@ -33,6 +34,7 @@ describe("QNQ shop order overlay", () => {
       assert.ok(row);
       assert.equal(row.shop_status, "paying");
       assert.equal(row.shop_status_source, "derived");
+      assert.equal(row.origin, "perpay");
       assert.equal(String(row.checkout_url).startsWith("http://localhost:6190/"), true);
       assert.deepEqual(row.allowed_transitions, ["paid", "closed", "risk"]);
 
@@ -97,6 +99,86 @@ describe("QNQ shop order overlay", () => {
       const redeemedRow = await responseData<Record<string, unknown>>(redeemed);
       assert.equal(redeemedRow.shop_status, "redeemed");
       assert.equal(redeemedRow.apple_processing, true);
+    });
+  });
+
+  it("maps QNQ paid/closed/ready onto shop states without inventing PerPay payments", () => {
+    assert.equal(mapQnqShopStatus({ status: "closed" }), "closed");
+    assert.equal(mapQnqShopStatus({ status: "ready", code: "QNQ-AAAA-BBBB-C82Q", udid: "00008120" }), "redeemed");
+    assert.equal(mapQnqShopStatus({ status: "paid", code: "QNQ-AAAA-BBBB-C82Q", udid: "00008120" }), "redeemed");
+    assert.equal(mapQnqShopStatus({ status: "paid", code: "QNQ-AAAA-BBBB-C82Q" }), "minted");
+    assert.equal(mapQnqShopStatus({ status: "paid" }), "paid");
+    assert.equal(displayCodeSuffix("QNQ-VFRQ-HMYK-C82Q"), "C82Q");
+    assert.match(historyOrderId("QNQ20261130-1045"), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(historyOrderId("QNQ20261130-1045"), historyOrderId("QNQ20261130-1045"));
+  });
+
+  it("lists QNQ history overlay rows when payment_orders is empty", async () => {
+    await withHttpFixture(async (fixture) => {
+      const imported = importQnqHistoryOrders(fixture.database, {
+        apiClientId: "default",
+        now: fixture.baseTime,
+        orders: [
+          {
+            no: "QNQ20261130-1045",
+            status: "paid",
+            packageName: "全能签 330 天",
+            price: 30,
+            createdAt: "2026-11-30T07:54:50.706Z",
+            code: "QNQ-HB6T-G5LL-DKD6",
+            udid: "00008130001651281821401c",
+            channel: "redeem",
+          },
+          {
+            no: "QNQ20261123-1028",
+            status: "ready",
+            packageName: "全能签尝鲜版",
+            price: 19.9,
+            createdAt: "2026-11-23T15:08:26.089Z",
+            code: "QNQ-C8AL-MP99-LC93",
+            udid: "00008120001645180140c01e",
+            channel: "redeem",
+          },
+          {
+            no: "QNQ20261123-1025",
+            status: "closed",
+            packageName: "iPhone 稳定版证书",
+            price: 88,
+            createdAt: "2026-11-23T06:43:58.546Z",
+            closedAt: "2026-11-24T07:36:59.531Z",
+            channel: "redeem",
+          },
+        ],
+      });
+      assert.equal(imported.imported, 3);
+      assert.equal(imported.skipped, 0);
+      const again = importQnqHistoryOrders(fixture.database, {
+        apiClientId: "default",
+        now: fixture.baseTime,
+        orders: [{ no: "QNQ20261130-1045", status: "paid" }],
+      });
+      assert.equal(again.imported, 0);
+      assert.equal(again.skipped, 1);
+      const paymentCount = fixture.database.read((connection) =>
+        (connection.prepare("SELECT COUNT(*) AS c FROM payment_orders").get() as { c: number | bigint }).c,
+      );
+      assert.equal(Number(paymentCount), 0);
+
+      const auth = await login(fixture.app);
+      const listed = await fixture.app.request("/api/admin/v1/qnq/orders", { headers: { cookie: auth.cookie } });
+      assert.equal(listed.status, 200);
+      const rows = await responseData<Array<Record<string, unknown>>>(listed);
+      assert.equal(rows.length, 3);
+      const paid = rows.find((row) => row.merchant_order_no === "QNQ20261130-1045");
+      const ready = rows.find((row) => row.merchant_order_no === "QNQ20261123-1028");
+      const closed = rows.find((row) => row.merchant_order_no === "QNQ20261123-1025");
+      assert.equal(paid?.shop_status, "redeemed");
+      assert.equal(paid?.origin, "qnq_history");
+      assert.equal(paid?.checkout_url, null);
+      assert.equal(paid?.display_code_suffix, "DKD6");
+      assert.equal(ready?.shop_status, "redeemed");
+      assert.equal(closed?.shop_status, "closed");
+      assert.equal(closed?.origin, "qnq_history");
     });
   });
 });

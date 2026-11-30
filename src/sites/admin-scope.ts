@@ -4,9 +4,13 @@ import { AdminOperationError } from "../database/admin-operation-store.ts";
 export function assertSiteOrder(db: DatabaseSync, clientId: string | undefined, orderId: string): void {
     if (!clientId)
         return;
-    if (!db.prepare("SELECT 1 FROM payment_orders AS o JOIN sites AS s ON s.client_id = o.api_client_id WHERE o.order_id = ? AND o.api_client_id = ? AND s.deleted_at IS NULL").get(orderId, clientId)) {
-        throw new AdminOperationError(404, "order_not_found", "当前网站下不存在该订单");
+    if (db.prepare("SELECT 1 FROM payment_orders AS o JOIN sites AS s ON s.client_id = o.api_client_id WHERE o.order_id = ? AND o.api_client_id = ? AND s.deleted_at IS NULL").get(orderId, clientId)) {
+        return;
     }
+    if (db.prepare("SELECT 1 FROM qnq_shop_orders WHERE order_id = ? AND source = 'qnq_history' AND history_api_client_id = ?").get(orderId, clientId)) {
+        return;
+    }
+    throw new AdminOperationError(404, "order_not_found", "当前网站下不存在该订单");
 }
 export type SiteResource = "order" | "delivery" | "match" | "candidate" | "exception";
 const resources = {
@@ -16,6 +20,15 @@ const resources = {
 export function assertSiteResource(db: DatabaseSync, clientId: string | undefined, kind: SiteResource, id: string): string | null {
     if (!clientId)
         return null;
+    if (kind === "order") {
+        const payment = db.prepare("SELECT order_id FROM payment_orders WHERE order_id = ?").get(id) as { order_id: string } | undefined;
+        const history = payment ? undefined : db.prepare("SELECT order_id FROM qnq_shop_orders WHERE order_id = ? AND source = 'qnq_history'").get(id) as { order_id: string } | undefined;
+        const orderId = payment?.order_id ?? history?.order_id;
+        if (!orderId)
+            throw new AdminOperationError(404, "order_not_found", "当前网站下不存在该记录");
+        assertSiteOrder(db, clientId, orderId);
+        return orderId;
+    }
     const [table, column] = resources[kind];
     const row = db.prepare(`SELECT order_id FROM ${table} WHERE ${column} = ?`).get(id) as {
         order_id: string | null;
