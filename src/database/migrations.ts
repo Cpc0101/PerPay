@@ -5172,4 +5172,17 @@ export const migrations: readonly Migration[] = [
         );
     `,
   },
+  {
+    version: 55,
+    name: "qnq_shop_order_display_udid",
+    sql: `
+      ALTER TABLE qnq_shop_orders
+        ADD COLUMN display_udid TEXT CHECK (
+          display_udid IS NULL OR (
+            length(display_udid) BETWEEN 8 AND 64
+            AND display_udid NOT GLOB '*[^0-9A-Fa-f-]*'
+          )
+        );
+    `,
+  },
 ] as const;

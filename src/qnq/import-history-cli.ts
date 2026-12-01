@@ -36,7 +36,7 @@ const connection = new DatabaseSync(dbPath, {
 try {
   const columns = connection.prepare("PRAGMA table_info(qnq_shop_orders)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "display_code")) {
-    throw new Error("qnq_shop_orders is missing display_code; boot PerPay onto schema 54 first");
+    throw new Error("qnq_shop_orders is missing display_code; boot PerPay onto schema 54+ first");
   }
   const deleted = purgeClosed ? purgeClosedQnqHistoryOrdersOnConnection(connection) : 0;
   if (!from) {

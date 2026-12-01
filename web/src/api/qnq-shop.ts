@@ -10,6 +10,8 @@ export const SHOP_STATUSES = [
   "risk",
 ] as const;
 
+export const RECEIVED_SHOP_STATUS = "received";
+
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
 
 export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
@@ -38,6 +40,7 @@ export interface ShopOrder {
   apple_processing: boolean;
   display_code: string | null;
   display_code_suffix: string | null;
+  display_udid: string | null;
   shop_note: string | null;
   checkout_url: string | null;
   created_at: string;
@@ -60,7 +63,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 export async function listShopOrders(
   clientId: string | null,
-  query: { shopStatus?: ShopStatus; q?: string },
+  query: { shopStatus?: ShopStatus | typeof RECEIVED_SHOP_STATUS; q?: string },
   signal?: AbortSignal,
 ): Promise<ShopOrder[]> {
   const params = new URLSearchParams();

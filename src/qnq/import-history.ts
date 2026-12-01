@@ -5,6 +5,7 @@ import type { AppDatabase } from "../database/database.ts";
 import {
   displayCodeSuffix,
   normalizeDisplayCode,
+  normalizeDisplayUdid,
   normalizeQnqProductName,
   type ShopStatus,
 } from "./shop-orders.ts";
@@ -96,9 +97,14 @@ function insertHistoryRow(
   const orderId = historyOrderId(no);
   const existingOverlay = connection
     .prepare(
-      "SELECT order_id AS order_id, source AS source FROM qnq_shop_orders WHERE order_id = ? OR history_merchant_order_no = ? LIMIT 1",
+      "SELECT order_id AS order_id, source AS source, display_code AS display_code, display_udid AS display_udid FROM qnq_shop_orders WHERE order_id = ? OR history_merchant_order_no = ? LIMIT 1",
     )
-    .get(orderId, no) as { order_id: string; source: string } | undefined;
+    .get(orderId, no) as {
+      order_id: string;
+      source: string;
+      display_code: string | null;
+      display_udid: string | null;
+    } | undefined;
   const closed = input.order.status.trim().toLowerCase() === "closed";
   if (closed) {
     if (existingOverlay?.source === "qnq_history") {
@@ -112,32 +118,34 @@ function insertHistoryRow(
   const shopStatus = mapQnqShopStatus(input.order);
   const createdAt = parseTime(input.order.createdAt, input.now);
   const productName = normalizeQnqProductName(input.order.packageName);
-  const code = normalizeDisplayCode(input.order.code);
-  const suffix = displayCodeSuffix(input.order.code);
+  const code = normalizeDisplayCode(input.order.code) ?? existingOverlay?.display_code ?? null;
+  const suffix = displayCodeSuffix(code);
+  const udid = normalizeDisplayUdid(input.order.udid) ?? existingOverlay?.display_udid ?? null;
   if (existingOverlay) {
     connection
       .prepare(
         `UPDATE qnq_shop_orders
-            SET display_code = ?, display_code_suffix = ?, history_product_name = ?,
+            SET display_code = ?, display_code_suffix = ?, display_udid = ?, history_product_name = ?,
                 updated_at = ?, updated_by = ?
           WHERE order_id = ?`,
       )
-      .run(code, suffix, productName, input.now, input.actor.slice(0, 64), existingOverlay.order_id);
+      .run(code, suffix, udid, productName, input.now, input.actor.slice(0, 64), existingOverlay.order_id);
     return "updated";
   }
   connection
     .prepare(
       `INSERT INTO qnq_shop_orders(
-         order_id, shop_status, apple_processing, display_code, display_code_suffix, shop_note, closed_at,
+         order_id, shop_status, apple_processing, display_code, display_code_suffix, display_udid, shop_note, closed_at,
          updated_at, updated_by, source, history_api_client_id, history_merchant_order_no,
          history_product_name, history_requested_amount_cents, history_created_at
-       ) VALUES (?, ?, 0, ?, ?, ?, NULL, ?, ?, 'qnq_history', ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, 0, ?, ?, ?, ?, NULL, ?, ?, 'qnq_history', ?, ?, ?, ?, ?)`,
     )
     .run(
       orderId,
       shopStatus,
       code,
       suffix,
+      udid,
       shopNote(input.order),
       input.now,
       input.actor.slice(0, 64),

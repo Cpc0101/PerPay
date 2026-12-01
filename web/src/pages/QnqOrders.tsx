@@ -26,6 +26,7 @@ import { workspaceScope } from "@/lib/workspace-scope";
 import { money, dateTime } from "@/lib/format";
 import { Link } from "@/navigation";
 import {
+  RECEIVED_SHOP_STATUS,
   SHOP_STATUS_LABELS,
   SHOP_STATUSES,
   listShopOrders,
@@ -36,8 +37,9 @@ import {
 import { ApiError } from "@/api/client";
 
 const shopFilterOptions = [
+  { value: RECEIVED_SHOP_STATUS, label: "已收款" },
   { value: "", label: "全部状态" },
-  ...SHOP_STATUSES.filter((value) => value !== "closed").map((value) => ({
+  ...SHOP_STATUSES.filter((value) => value !== "closed" && value !== "paid").map((value) => ({
     value,
     label: SHOP_STATUS_LABELS[value],
   })),
@@ -72,14 +74,16 @@ export default function QnqOrders() {
   const workspace = useWorkspace();
   const clientId = workspaceScope(location.pathname).clientId ? workspace.clientId : null;
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(RECEIVED_SHOP_STATUS);
   const [keyword, setKeyword] = useState("");
   const [draft, setDraft] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const shopStatus = (SHOP_STATUSES as readonly string[]).includes(status)
-    ? status as ShopStatus
-    : undefined;
+  const shopStatus = status === RECEIVED_SHOP_STATUS
+    ? RECEIVED_SHOP_STATUS
+    : (SHOP_STATUSES as readonly string[]).includes(status)
+      ? status as ShopStatus
+      : undefined;
   const query = useQuery({
     queryKey: shopQueryKey(clientId, status, keyword),
     queryFn: ({ signal }) => listShopOrders(clientId, { shopStatus, q: keyword || undefined }, signal),
@@ -128,7 +132,7 @@ export default function QnqOrders() {
           <Input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="搜索兑换码 / 订单号"
+            placeholder="搜索兑换码 / 订单号 / UDID"
             className="min-w-48 flex-1 bg-background"
             onKeyDown={(event) => {
               if (event.key === "Enter") setKeyword(draft.trim());
@@ -156,11 +160,12 @@ export default function QnqOrders() {
           {(rows) =>
             rows.length ? (
               <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950">
-                <table className="w-full min-w-[720px] text-left text-sm text-zinc-100" data-business-table="qnq-orders">
+                <table className="w-full min-w-[860px] text-left text-sm text-zinc-100" data-business-table="qnq-orders">
                   <thead className="bg-zinc-900 text-xs uppercase tracking-wide text-zinc-400">
                     <tr>
                       <th className="px-3 py-2.5 font-medium">订单号</th>
                       <th className="px-3 py-2.5 font-medium">兑换码</th>
+                      <th className="px-3 py-2.5 font-medium">UDID</th>
                       <th className="px-3 py-2.5 font-medium">套餐</th>
                       <th className="px-3 py-2.5 font-medium">状态</th>
                       <th className="px-3 py-2.5 font-medium">金额</th>
@@ -223,6 +228,11 @@ function ShopRow({
       </td>
       <td className="px-3 py-2.5">
         {code ? <CopyCode value={code} /> : <span className="text-zinc-500">—</span>}
+      </td>
+      <td className="px-3 py-2.5">
+        {row.display_udid
+          ? <span className="font-mono text-[12px] text-zinc-200">{row.display_udid}</span>
+          : <span className="text-zinc-500">—</span>}
       </td>
       <td className="px-3 py-2.5 text-zinc-200">{row.product_name}</td>
       <td className="px-3 py-2.5">
