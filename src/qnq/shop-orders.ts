@@ -14,10 +14,13 @@ export const SHOP_STATUSES = [
   "risk",
 ] as const;
 
-/** Money-received shop states. Admin 全能签订单 defaults to this set. */
+export const REVIEW_STATUSES = ["pending", "approved"] as const;
+
+/** Money-received shop states. Admin 应用订单 defaults to this set. */
 export const RECEIVED_SHOP_STATUSES = ["paid", "minted", "redeemed"] as const;
 
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 export type ShopOrigin = "perpay" | "qnq_history";
 
 const SHOP_STATUS_SET = new Set<string>(SHOP_STATUSES);
@@ -30,6 +33,11 @@ export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
   redeemed: "已兑换",
   closed: "已关闭",
   risk: "风控",
+};
+
+export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
+  pending: "审核中",
+  approved: "审核通过",
 };
 
 const ALLOWED_TRANSITIONS: Record<ShopStatus, readonly ShopStatus[]> = {
@@ -46,6 +54,7 @@ export const shopStatusPatchSchema = z
   .object({
     shop_status: z.enum(SHOP_STATUSES).optional(),
     apple_processing: z.boolean().optional(),
+    review_status: z.enum(REVIEW_STATUSES).optional(),
     display_code_suffix: z
       .string()
       .trim()
@@ -73,6 +82,7 @@ export const shopStatusPatchSchema = z
     (value) =>
       value.shop_status !== undefined ||
       value.apple_processing !== undefined ||
+      value.review_status !== undefined ||
       value.display_code_suffix !== undefined ||
       value.display_code !== undefined ||
       value.display_udid !== undefined ||
@@ -96,6 +106,7 @@ export interface ShopOrderRow {
   readonly shop_status_source: "derived" | "manual";
   readonly origin: ShopOrigin;
   readonly apple_processing: boolean;
+  readonly review_status: ReviewStatus;
   readonly display_code: string | null;
   readonly display_code_suffix: string | null;
   readonly display_udid: string | null;
@@ -176,6 +187,7 @@ const SHOP_ORDER_COLUMNS = `
            COALESCE(o.created_at, s.history_created_at) AS created_at,
            s.shop_status AS overlay_shop_status,
            s.apple_processing,
+           s.review_status,
            s.display_code,
            s.display_code_suffix,
            s.display_udid,
@@ -197,6 +209,7 @@ interface ListedRow {
   created_at: number | bigint;
   overlay_shop_status: string | null;
   apple_processing: number | bigint | null;
+  review_status: string | null;
   display_code: string | null;
   display_code_suffix: string | null;
   display_udid: string | null;
@@ -241,6 +254,7 @@ function projectRow(row: ListedRow, now: number, publicOrigin: string): ShopOrde
     shop_status_source: overlay ? "manual" : "derived",
     origin,
     apple_processing: Number(row.apple_processing ?? 0) === 1,
+    review_status: row.review_status === "approved" ? "approved" : "pending",
     display_code: row.display_code ?? (row.display_code_suffix ? row.display_code_suffix : null),
     display_code_suffix: row.display_code_suffix,
     display_udid: row.display_udid,
@@ -441,12 +455,14 @@ export function applyShopStatusPatch(
         : input.patch.display_udid === ""
           ? null
           : normalizeDisplayUdid(input.patch.display_udid);
+    const reviewStatus: ReviewStatus =
+      input.patch.review_status ?? projected.review_status;
     const closedAt = nextStatus === "closed" ? (projected.closed_at ? Date.parse(projected.closed_at) : input.now) : null;
     connection
       .prepare(
         `INSERT INTO qnq_shop_orders(
-           order_id, shop_status, apple_processing, display_code_suffix, display_code, display_udid, shop_note, closed_at, updated_at, updated_by, source
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'perpay')
+           order_id, shop_status, apple_processing, display_code_suffix, display_code, display_udid, shop_note, closed_at, updated_at, updated_by, source, review_status
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'perpay', ?)
          ON CONFLICT(order_id) DO UPDATE SET
            shop_status = excluded.shop_status,
            apple_processing = excluded.apple_processing,
@@ -456,7 +472,8 @@ export function applyShopStatusPatch(
            shop_note = excluded.shop_note,
            closed_at = excluded.closed_at,
            updated_at = excluded.updated_at,
-           updated_by = excluded.updated_by`,
+           updated_by = excluded.updated_by,
+           review_status = excluded.review_status`,
       )
       .run(
         input.orderId,
@@ -469,6 +486,7 @@ export function applyShopStatusPatch(
         closedAt,
         input.now,
         input.actor.slice(0, 64),
+        reviewStatus,
       );
     const updated = loadShopRow(connection, input.orderId)!;
     return {
@@ -511,6 +529,30 @@ export function applyQnqFulfillmentByMerchantNo(
     now: input.now,
     publicOrigin: input.publicOrigin,
   });
+}
+
+export function readShopOrderByMerchantNo(
+  database: AppDatabase,
+  input: {
+    readonly apiClientId: string;
+    readonly merchantOrderNo: string;
+    readonly now: number;
+    readonly publicOrigin: string;
+  },
+): ShopOrderRow | null {
+  const orderId = database.read((connection) => {
+    const row = connection
+      .prepare(
+        `SELECT order_id AS order_id
+           FROM payment_orders
+          WHERE api_client_id = ? AND merchant_order_no = ?
+          LIMIT 1`,
+      )
+      .get(input.apiClientId, input.merchantOrderNo) as { order_id: string } | undefined;
+    return row?.order_id ?? null;
+  });
+  if (!orderId) return null;
+  return readShopOrder(database, orderId, input.now, input.publicOrigin);
 }
 
 export function expireUnpaidShopOrders(

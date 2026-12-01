@@ -12,7 +12,10 @@ export const SHOP_STATUSES = [
 
 export const RECEIVED_SHOP_STATUS = "received";
 
+export const REVIEW_STATUSES = ["pending", "approved"] as const;
+
 export type ShopStatus = (typeof SHOP_STATUSES)[number];
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 
 export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
   queued: "待支付",
@@ -22,6 +25,11 @@ export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
   redeemed: "已兑换",
   closed: "已关闭",
   risk: "风控",
+};
+
+export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
+  pending: "审核中",
+  approved: "审核通过",
 };
 
 export interface ShopOrder {
@@ -38,6 +46,7 @@ export interface ShopOrder {
   shop_status_source: "derived" | "manual";
   origin: "perpay" | "qnq_history";
   apple_processing: boolean;
+  review_status: ReviewStatus;
   display_code: string | null;
   display_code_suffix: string | null;
   display_udid: string | null;
@@ -85,6 +94,7 @@ export async function patchShopOrder(
   body: {
     shop_status?: ShopStatus;
     apple_processing?: boolean;
+    review_status?: ReviewStatus;
     display_code?: string | null;
     display_code_suffix?: string | null;
     shop_note?: string | null;

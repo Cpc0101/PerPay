@@ -5185,4 +5185,14 @@ export const migrations: readonly Migration[] = [
         );
     `,
   },
+  {
+    version: 56,
+    name: "qnq_shop_order_review_status",
+    sql: `
+      ALTER TABLE qnq_shop_orders
+        ADD COLUMN review_status TEXT NOT NULL DEFAULT 'pending' CHECK (
+          review_status IN ('pending', 'approved')
+        );
+    `,
+  },
 ] as const;
