@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 
-# 全能签订单（QNQ 二开）
+# 应用订单（QNQ 二开）
 
-本 fork 在 PerPay 后台增加「全能签」店主订单列表，用来替代 QNQ 网页后台里几乎不可用的订单管理。兑换码发放、UDID、Apple 签名仍留在全能签。
+本 fork 在 PerPay 后台「全局管理」顶部增加「应用订单」列表（原独立「全能签」入口），用来替代 QNQ 网页后台里几乎不可用的订单管理。兑换码发放、UDID、Apple 签名仍留在全能签。
 
-店主入口是 `/admin/qnq/`。该页不显示「查看范围」；网站设置 / 订单 / 对账仍走原来的范围切换。默认只列出已收款（已收款 / 已发卡 / 已兑换）。待支付超过收银台截止时间会自动关闭。列表展示完整兑换码和 UDID，并可用兑换码或 UDID 搜索。
+店主入口是 `/admin/qnq/`，与其它后台页同一套浅色表格。网站设置 / 订单 / 对账仍走原来的范围切换。默认只列出已收款（已收款 / 已发卡 / 已兑换）。待支付超过收银台截止时间会自动关闭。列表展示完整兑换码、UDID 和审核状态，并可用兑换码或 UDID 搜索。审核状态默认「审核中」，店主可改为「审核通过」；QNQ 首页据此切换进入微信群 / 下载全能签。
 
 ## 店内状态
 
@@ -39,7 +39,7 @@ node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json
 ## API
 
 - `GET /api/admin/v1/qnq/orders`（`shop_status=received` 只看已收款）
-- `POST /api/admin/v1/qnq/orders/:orderId/status`
-- `POST /api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment`（QNQ HMAC：回写兑换码、UDID、已发卡/已兑换）
+- `POST /api/admin/v1/qnq/orders/:orderId/status`（可改 `shop_status` / `review_status`）
+- `GET` / `POST /api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment`（QNQ HMAC：读取或回写兑换码、UDID、已发卡/已兑换、审核状态）
 
-后台路径：`/admin/qnq/`（侧栏「全能签」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。
+后台路径：`/admin/qnq/`（侧栏「全局管理 → 应用订单」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。

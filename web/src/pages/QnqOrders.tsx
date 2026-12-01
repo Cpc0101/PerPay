@@ -15,6 +15,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   Empty,
   EmptyContent,
   EmptyHeader,
@@ -27,10 +35,12 @@ import { money, dateTime } from "@/lib/format";
 import { Link } from "@/navigation";
 import {
   RECEIVED_SHOP_STATUS,
+  REVIEW_STATUS_LABELS,
   SHOP_STATUS_LABELS,
   SHOP_STATUSES,
   listShopOrders,
   patchShopOrder,
+  type ReviewStatus,
   type ShopOrder,
   type ShopStatus,
 } from "@/api/qnq-shop";
@@ -93,7 +103,8 @@ export default function QnqOrders() {
       patchShopOrder(clientId, input.orderId, input.body),
     onSuccess: (row) => {
       setError("");
-      setMessage(`${row.merchant_order_no} → ${SHOP_STATUS_LABELS[row.shop_status]}`);
+      const review = REVIEW_STATUS_LABELS[row.review_status];
+      setMessage(`${row.merchant_order_no} → ${SHOP_STATUS_LABELS[row.shop_status]} · ${review}`);
       void queryClient.invalidateQueries({ queryKey: ["qnq-shop-orders"] });
     },
     onError: (err) => {
@@ -112,11 +123,11 @@ export default function QnqOrders() {
   }, [query.data]);
 
   return (
-    <ListLayout className="w-full dark" data-business-list="qnq-orders">
+    <ListLayout className="w-full" data-business-list="qnq-orders">
       <ListToolbarPart area="leading">
         <div className="flex min-w-0 items-center gap-2">
           <Ticket className="size-4 text-muted-foreground" />
-          <span className="truncate text-sm font-medium">全能签订单</span>
+          <span className="truncate text-sm font-medium">应用订单</span>
           {query.data ? (
             <span className="text-xs text-muted-foreground tabular-nums">
               {counts.total} 笔
@@ -154,26 +165,27 @@ export default function QnqOrders() {
         </div>
       </ListToolbarPart>
       <div className="flex min-w-0 flex-col gap-3 p-4">
-        {message ? <p className="text-sm text-sky-400">{message}</p> : null}
+        {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <QueryView query={query}>
           {(rows) =>
             rows.length ? (
-              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950">
-                <table className="w-full min-w-[860px] text-left text-sm text-zinc-100" data-business-table="qnq-orders">
-                  <thead className="bg-zinc-900 text-xs uppercase tracking-wide text-zinc-400">
-                    <tr>
-                      <th className="px-3 py-2.5 font-medium">订单号</th>
-                      <th className="px-3 py-2.5 font-medium">兑换码</th>
-                      <th className="px-3 py-2.5 font-medium">UDID</th>
-                      <th className="px-3 py-2.5 font-medium">套餐</th>
-                      <th className="px-3 py-2.5 font-medium">状态</th>
-                      <th className="px-3 py-2.5 font-medium">金额</th>
-                      <th className="px-3 py-2.5 font-medium">时间</th>
-                      <th className="px-3 py-2.5 font-medium"> </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <div className="overflow-hidden rounded-lg border bg-card">
+                <Table containerLabel="应用订单" data-business-table="qnq-orders" className="min-w-[980px]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>订单号</TableHead>
+                      <TableHead>兑换码</TableHead>
+                      <TableHead>UDID</TableHead>
+                      <TableHead>套餐</TableHead>
+                      <TableHead>状态</TableHead>
+                      <TableHead>审核状态</TableHead>
+                      <TableHead>金额</TableHead>
+                      <TableHead>时间</TableHead>
+                      <TableHead className="w-0"> </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {rows.map((row) => (
                       <ShopRow
                         key={row.order_id}
@@ -182,13 +194,13 @@ export default function QnqOrders() {
                         onPatch={(body) => mutation.mutate({ orderId: row.order_id, body })}
                       />
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ) : (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>还没有全能签订单</EmptyTitle>
+                  <EmptyTitle>还没有应用订单</EmptyTitle>
                 </EmptyHeader>
                 <EmptyContent>
                   用兑换码或订单号搜索。历史关闭单不会出现在这里。
@@ -209,41 +221,70 @@ function ShopRow({
 }: {
   row: ShopOrder;
   pending: boolean;
-  onPatch: (body: { shop_status?: ShopStatus; apple_processing?: boolean }) => void;
+  onPatch: (body: { shop_status?: ShopStatus; apple_processing?: boolean; review_status?: ReviewStatus }) => void;
 }) {
   const code = row.display_code || row.display_code_suffix;
+  const reviewStatus: ReviewStatus = row.review_status === "approved" ? "approved" : "pending";
   const actions = row.origin === "qnq_history"
     ? []
     : row.allowed_transitions.filter((next) => next !== "closed" || row.origin !== "qnq_history");
   return (
-    <tr className="border-t border-zinc-800 align-middle hover:bg-zinc-900/70">
-      <td className="px-3 py-2.5">
+    <TableRow>
+      <TableCell>
         {row.origin === "qnq_history" ? (
           <span className="font-mono text-[13px]">{row.merchant_order_no}</span>
         ) : (
-          <Link to={"/orders/" + row.order_id} className="font-mono text-[13px] text-sky-400 hover:underline">
+          <Link to={"/orders/" + row.order_id} className="font-mono text-[13px] text-primary hover:underline">
             {row.merchant_order_no}
           </Link>
         )}
-      </td>
-      <td className="px-3 py-2.5">
-        {code ? <CopyCode value={code} /> : <span className="text-zinc-500">—</span>}
-      </td>
-      <td className="px-3 py-2.5">
+      </TableCell>
+      <TableCell>
+        {code ? <CopyCode value={code} /> : <span className="text-muted-foreground">—</span>}
+      </TableCell>
+      <TableCell>
         {row.display_udid
-          ? <span className="font-mono text-[12px] text-zinc-200">{row.display_udid}</span>
-          : <span className="text-zinc-500">—</span>}
-      </td>
-      <td className="px-3 py-2.5 text-zinc-200">{row.product_name}</td>
-      <td className="px-3 py-2.5">
+          ? <span className="font-mono text-[12px]">{row.display_udid}</span>
+          : <span className="text-muted-foreground">—</span>}
+      </TableCell>
+      <TableCell>{row.product_name}</TableCell>
+      <TableCell>
         <div className="flex flex-wrap items-center gap-1">
           <Badge variant={badgeVariant[row.shop_status]}>{SHOP_STATUS_LABELS[row.shop_status]}</Badge>
           {row.apple_processing ? <Badge variant="warning">处理中</Badge> : null}
         </div>
-      </td>
-      <td className="px-3 py-2.5 tabular-nums text-zinc-300">{money(row.payable_amount_cents)}</td>
-      <td className="px-3 py-2.5 text-xs text-zinc-400">{dateTime(row.created_at)}</td>
-      <td className="px-3 py-2.5">
+      </TableCell>
+      <TableCell>
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge variant={reviewStatus === "approved" ? "success" : "warning"}>
+            {REVIEW_STATUS_LABELS[reviewStatus]}
+          </Badge>
+          {reviewStatus === "pending" ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={pending}
+              onClick={() => onPatch({ review_status: "approved" })}
+            >
+              审核通过
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => onPatch({ review_status: "pending" })}
+            >
+              审核中
+            </Button>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="tabular-nums">{money(row.payable_amount_cents)}</TableCell>
+      <TableCell className="text-xs text-muted-foreground">{dateTime(row.created_at)}</TableCell>
+      <TableCell>
         {actions.length ? (
           <div className="flex flex-wrap justify-end gap-1">
             {actions.map((next) => (
@@ -260,8 +301,8 @@ function ShopRow({
             ))}
           </div>
         ) : null}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -270,7 +311,7 @@ function CopyCode({ value }: { value: string }) {
   return (
     <button
       type="button"
-      className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-1.5 py-0.5 font-mono text-[13px] text-emerald-300 hover:bg-zinc-800"
+      className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[13px] hover:bg-muted/80"
       title="复制兑换码"
       onClick={() => {
         void navigator.clipboard.writeText(value).then(() => {
@@ -281,7 +322,7 @@ function CopyCode({ value }: { value: string }) {
     >
       {value}
       <Copy className="size-3 opacity-60" />
-      {copied ? <span className="text-[10px] text-zinc-400">已复制</span> : null}
+      {copied ? <span className="text-[10px] text-muted-foreground">已复制</span> : null}
     </button>
   );
 }

@@ -257,6 +257,96 @@ describe("QNQ shop order overlay", () => {
       assert.equal(row.shop_status, "redeemed");
       assert.equal(row.display_code, "QNQ-TEST-BIND-C82Q");
       assert.equal(row.display_udid, "00008160-000918C63E80000A");
+      assert.equal(row.review_status, "pending");
+    });
+  });
+
+  it("defaults 审核中 and persists 审核通过 on the overlay", async () => {
+    await withHttpFixture(async (fixture) => {
+      const settlement = fixture.createSettlement("qnq-review", 2000);
+      const auth = await login(fixture.app);
+      const listed = await fixture.app.request("/api/admin/v1/qnq/orders", { headers: { cookie: auth.cookie } });
+      const rows = await responseData<Array<Record<string, unknown>>>(listed);
+      const row = rows.find((item) => item.order_id === settlement.order.orderId);
+      assert.equal(row?.review_status, "pending");
+
+      const approved = await postFinancial(
+        fixture.app,
+        `/api/admin/v1/qnq/orders/${settlement.order.orderId}/status`,
+        auth,
+        { review_status: "approved" },
+      );
+      assert.equal(approved.status, 200);
+      const approvedRow = await responseData<Record<string, unknown>>(approved);
+      assert.equal(approvedRow.review_status, "approved");
+      assert.equal(approvedRow.shop_status, "paid");
+
+      const pending = await postFinancial(
+        fixture.app,
+        `/api/admin/v1/qnq/orders/${settlement.order.orderId}/status`,
+        auth,
+        { review_status: "pending" },
+      );
+      assert.equal(pending.status, 200);
+      assert.equal((await responseData<Record<string, unknown>>(pending)).review_status, "pending");
+    });
+  });
+
+  it("lets QNQ HMAC read and write overlay review_status", async () => {
+    await withHttpFixture(async (fixture) => {
+      const settlement = fixture.createSettlement("qnq-review-hmac", 2000);
+      const target = `/api/v1/orders/by-merchant-no/${encodeURIComponent(settlement.order.merchantOrderNo)}/qnq-fulfillment`;
+      const body = Buffer.from(JSON.stringify({
+        shop_status: "redeemed",
+        review_status: "approved",
+        display_code: "QNQ-TEST-REVW-C82Q",
+      }));
+      const signed = signApiRequest({
+        secret: Buffer.from(API_SECRET, "base64url"),
+        method: "POST",
+        target,
+        body,
+        clientId: "default",
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        nonce: randomBytes(32).toString("base64url"),
+      });
+      const posted = await fixture.app.request(target, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-perpay-signature-version": signed.version,
+          "x-perpay-client-id": signed.clientId,
+          "x-perpay-timestamp": signed.timestamp,
+          "x-perpay-nonce": signed.nonce,
+          "x-perpay-signature": signed.signature,
+        },
+        body,
+      });
+      assert.equal(posted.status, 200, await posted.text());
+      const empty = Buffer.alloc(0);
+      const getSigned = signApiRequest({
+        secret: Buffer.from(API_SECRET, "base64url"),
+        method: "GET",
+        target,
+        body: empty,
+        clientId: "default",
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        nonce: randomBytes(32).toString("base64url"),
+      });
+      const got = await fixture.app.request(target, {
+        method: "GET",
+        headers: {
+          "x-perpay-signature-version": getSigned.version,
+          "x-perpay-client-id": getSigned.clientId,
+          "x-perpay-timestamp": getSigned.timestamp,
+          "x-perpay-nonce": getSigned.nonce,
+          "x-perpay-signature": getSigned.signature,
+        },
+      });
+      const payload = await got.json() as { data?: Record<string, unknown> };
+      assert.equal(got.status, 200, JSON.stringify(payload));
+      assert.equal(payload.data?.review_status, "approved");
+      assert.equal(payload.data?.shop_status, "redeemed");
     });
   });
 });

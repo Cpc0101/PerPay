@@ -57,7 +57,7 @@ import {
 const globalPageTitles: Record<NavigationSection, string> = {
   overview: "总览",
   orders: "全部订单",
-  qnq: "全能签订单",
+  qnq: "应用订单",
   "work-items": "全部待处理",
   notifications: "全部通知",
   settings: "系统设置",
@@ -171,7 +171,7 @@ function Workspace() {
         ? ({
             "/": "网站概览",
             "/orders": "本站订单",
-            "/qnq": "本站全能签订单",
+            "/qnq": "应用订单",
             "/notifications": "本站通知",
             "/work-items": "本站待处理",
             "/settings": "网站设置",

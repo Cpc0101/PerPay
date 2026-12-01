@@ -52,7 +52,7 @@ function readSiteMenuDisclosure(context: string): SiteMenuDisclosure {
 export const navigation = [
   { section: "overview", url: "/", title: "总览", icon: LayoutDashboard },
   { section: "orders", url: "/orders", title: "订单", icon: ClipboardList },
-  { section: "qnq", url: "/qnq", title: "全能签", icon: Ticket },
+  { section: "qnq", url: "/qnq", title: "应用订单", icon: Ticket },
   { section: "work-items", url: "/work-items", title: "待处理", icon: ListChecks },
   { section: "notifications", url: "/notifications", title: "通知", icon: Bell },
   { section: "settings", url: "/settings", title: "设置", icon: Settings2 },
@@ -100,9 +100,9 @@ export function AppSidebar({
     active: section === item.section,
   }));
   const mainItems = items.filter((item) => item.section === "overview" || item.section === "orders" || item.section === "work-items");
-  const qnqItems = items.filter((item) => item.section === "qnq");
   const noticeItems = items.filter((item) => item.section === "notifications");
   const globalItems = items.filter((item) =>
+    item.section === "qnq" ||
     item.section === "settings" ||
     item.section === "sites" ||
     item.section === "reconciliation" ||
@@ -142,10 +142,6 @@ export function AppSidebar({
           <nav aria-label="主导航">
             <NavMain items={mainItems} pathname={pathname} />
           </nav>
-          <nav aria-label="全能签">
-            <NavSecondary items={qnqItems} pathname={pathname} label="全能签" className="p-0" />
-          </nav>
-          {section === "qnq" ? null : (
           <nav aria-label="查看范围">
             <SidebarGroup>
               <SidebarGroupContent>
@@ -158,7 +154,6 @@ export function AppSidebar({
               </SidebarGroupContent>
             </SidebarGroup>
           </nav>
-          )}
         </SidebarContent>
         <SidebarFooter className="mt-auto shrink-0">
           <nav aria-label="全局管理">

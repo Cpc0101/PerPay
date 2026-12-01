@@ -152,6 +152,7 @@ import {
   applyShopStatusPatch,
   expireUnpaidShopOrders,
   listShopOrders,
+  readShopOrderByMerchantNo,
   shopStatusPatchSchema,
   SHOP_STATUSES,
   type ShopStatus,
@@ -1253,6 +1254,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         details: {
           shop_status: result.row.shop_status,
           apple_processing: result.row.apple_processing,
+          review_status: result.row.review_status,
         },
       });
     });
@@ -2164,6 +2166,24 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         parsed.data,
       );
       return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin) });
+    },
+  );
+
+  app.get(
+    "/api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment",
+    signedApi(0),
+    (context) => {
+      const parsed = merchantOrderNumberSchema.safeParse(context.req.param("merchantOrderNo"));
+      if (!parsed.success) throw orderNotFoundHttpError();
+      const now = dependencies.clock?.() ?? Date.now();
+      const row = readShopOrderByMerchantNo(dependencies.database, {
+        apiClientId: context.get("apiClientId"),
+        merchantOrderNo: parsed.data,
+        now,
+        publicOrigin: dependencies.config.publicOrigin,
+      });
+      if (!row) throw orderNotFoundHttpError();
+      return context.json({ data: row });
     },
   );
 
