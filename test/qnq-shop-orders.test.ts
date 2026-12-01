@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
-import { login, postFinancial, responseData, responseErrorCode, withHttpFixture } from "./reconciliation-http-fixture.ts";
+import { API_SECRET, login, postFinancial, responseData, responseErrorCode, withHttpFixture } from "./reconciliation-http-fixture.ts";
 import { displayCodeSuffix, historyOrderId, importQnqHistoryOrders, mapQnqShopStatus } from "../src/qnq/import-history.ts";
 import { allowedTransitions, deriveShopStatus } from "../src/qnq/shop-orders.ts";
+import { signApiRequest } from "../src/security/api-signature.ts";
 
 describe("QNQ shop order overlay", () => {
   it("derives 收款中 / 已收款 / 风控 from PerPay payment state", () => {
@@ -17,8 +19,10 @@ describe("QNQ shop order overlay", () => {
     }), "risk");
     assert.equal(deriveShopStatus({
       paymentStatus: "UNPAID", checkoutStatus: "EXPIRED", expiresAt: 1, now: 2,
-    }), "queued");
+    }), "closed");
     assert.deepEqual(allowedTransitions("queued"), ["paying", "paid", "closed", "risk"]);
+    assert.deepEqual(allowedTransitions("paid"), ["minted", "redeemed", "closed", "risk"]);
+    assert.deepEqual(allowedTransitions("closed"), []);
   });
 
   it("lists unpaid checkout orders as 收款中 and lets the shop close them", async () => {
@@ -179,6 +183,7 @@ describe("QNQ shop order overlay", () => {
       assert.equal(paid?.checkout_url, null);
       assert.equal(paid?.display_code, "QNQ-HB6T-G5LL-DKD6");
       assert.equal(paid?.display_code_suffix, "DKD6");
+      assert.equal(paid?.display_udid, "00008130-001651281821401C");
       assert.equal(paid?.product_name, "全能签 330 天");
       assert.equal(ready?.shop_status, "redeemed");
       assert.equal(ready?.product_name, "全能签40天");
@@ -192,6 +197,66 @@ describe("QNQ shop order overlay", () => {
       const fullRows = await responseData<Array<Record<string, unknown>>>(byFull);
       assert.equal(fullRows.length, 1);
       assert.equal(fullRows[0]?.merchant_order_no, "QNQ20261123-1028");
+      const byUdid = await fixture.app.request("/api/admin/v1/qnq/orders?q=001651281821401C", { headers: { cookie: auth.cookie } });
+      const udidRows = await responseData<Array<Record<string, unknown>>>(byUdid);
+      assert.equal(udidRows.length, 1);
+      assert.equal(udidRows[0]?.merchant_order_no, "QNQ20261130-1045");
+    });
+  });
+
+  it("closes unpaid orders past checkout timeout and lists 已收款 by default filter", async () => {
+    await withHttpFixture(async (fixture) => {
+      const unpaid = fixture.createOrder("qnq-expire", 1990);
+      fixture.closeOrder(unpaid.orderId);
+      const paid = fixture.createSettlement("qnq-received", 2000);
+      const auth = await login(fixture.app);
+      const all = await fixture.app.request("/api/admin/v1/qnq/orders", { headers: { cookie: auth.cookie } });
+      const allRows = await responseData<Array<Record<string, unknown>>>(all);
+      const closed = allRows.find((row) => row.order_id === unpaid.orderId);
+      assert.equal(closed?.shop_status, "closed");
+      const received = await fixture.app.request("/api/admin/v1/qnq/orders?shop_status=received", { headers: { cookie: auth.cookie } });
+      const receivedRows = await responseData<Array<Record<string, unknown>>>(received);
+      assert.equal(receivedRows.some((row) => row.order_id === unpaid.orderId), false);
+      assert.equal(receivedRows.some((row) => row.order_id === paid.order.orderId), true);
+    });
+  });
+
+  it("accepts HMAC fulfillment so QNQ can bind redeem code and UDID", async () => {
+    await withHttpFixture(async (fixture) => {
+      const settlement = fixture.createSettlement("qnq-fulfill", 2000);
+      const target = `/api/v1/orders/by-merchant-no/${encodeURIComponent(settlement.order.merchantOrderNo)}/qnq-fulfillment`;
+      const body = Buffer.from(JSON.stringify({
+        shop_status: "redeemed",
+        display_code: "QNQ-TEST-BIND-C82Q",
+        display_udid: "00008160000918c63e80000a",
+      }));
+      const signed = signApiRequest({
+        secret: Buffer.from(API_SECRET, "base64url"),
+        method: "POST",
+        target,
+        body,
+        clientId: "default",
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        nonce: randomBytes(32).toString("base64url"),
+      });
+      const res = await fixture.app.request(target, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-perpay-signature-version": signed.version,
+          "x-perpay-client-id": signed.clientId,
+          "x-perpay-timestamp": signed.timestamp,
+          "x-perpay-nonce": signed.nonce,
+          "x-perpay-signature": signed.signature,
+        },
+        body,
+      });
+      const payload = await res.json() as { data?: Record<string, unknown>; error?: { message?: string } };
+      assert.equal(res.status, 200, JSON.stringify(payload));
+      const row = payload.data ?? {};
+      assert.equal(row.shop_status, "redeemed");
+      assert.equal(row.display_code, "QNQ-TEST-BIND-C82Q");
+      assert.equal(row.display_udid, "00008160-000918C63E80000A");
     });
   });
 });

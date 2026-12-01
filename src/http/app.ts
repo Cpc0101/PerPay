@@ -148,7 +148,9 @@ import { WEB_ASSET_PATHS, webAsset } from "./web/assets.ts";
 import { loadAdminFrontend } from "./web/admin.ts";
 import { type HttpErrorCode } from "./error-codes.ts";
 import {
+  applyQnqFulfillmentByMerchantNo,
   applyShopStatusPatch,
+  expireUnpaidShopOrders,
   listShopOrders,
   shopStatusPatchSchema,
   SHOP_STATUSES,
@@ -1170,19 +1172,39 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.get("/api/admin/v1/qnq/orders", adminSession, (context) => {
     const values = adminQuery(context);
     const shopStatusRaw = values.get("shop_status");
+    const receivedOnly = shopStatusRaw === "received";
     const shopStatus = shopStatusRaw && (SHOP_STATUSES as readonly string[]).includes(shopStatusRaw)
       ? shopStatusRaw as ShopStatus
       : undefined;
-    if (shopStatusRaw && !shopStatus) {
+    if (shopStatusRaw && !shopStatus && !receivedOnly) {
       throw new HttpApiError(422, "validation_failed", "shop_status 无效");
     }
     const limitRaw = Number(values.get("limit") ?? 50);
     const limit = Number.isInteger(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 50;
     const q = (values.get("q") ?? "").trim().slice(0, 128);
     const now = dependencies.clock?.() ?? Date.now();
+    const apiClientId = values.get("api_client_id") || undefined;
+    const expired = expireUnpaidShopOrders(dependencies.database, {
+      now,
+      actor: "qnq-expire",
+      publicOrigin: dependencies.config.publicOrigin,
+      ...(apiClientId ? { apiClientId } : {}),
+    });
+    for (const item of expired.closedOrderIds) {
+      if (!item.closeCheckout) continue;
+      const service = dependencies.sites
+        ? dependencies.orders.forSite(item.apiClientId)
+        : dependencies.orders;
+      try {
+        service.close(item.orderId);
+      } catch {
+        /* already expired/closed */
+      }
+    }
     const rows = listShopOrders(dependencies.database, {
-      ...(values.get("api_client_id") ? { apiClientId: values.get("api_client_id")! } : {}),
+      ...(apiClientId ? { apiClientId } : {}),
       ...(shopStatus ? { shopStatus } : {}),
+      ...(receivedOnly ? { receivedOnly: true } : {}),
       ...(q ? { q } : {}),
       limit,
       now,
@@ -2142,6 +2164,31 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         parsed.data,
       );
       return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin) });
+    },
+  );
+
+  app.post(
+    "/api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment",
+    signedApi(MAX_JSON_BODY_BYTES),
+    (context) => {
+      requireJsonContentType(context);
+      const parsed = merchantOrderNumberSchema.safeParse(context.req.param("merchantOrderNo"));
+      if (!parsed.success) throw orderNotFoundHttpError();
+      const patch = parseJsonBytes(context.get("apiRawBody"), shopStatusPatchSchema);
+      const now = dependencies.clock?.() ?? Date.now();
+      const result = applyQnqFulfillmentByMerchantNo(dependencies.database, {
+        apiClientId: context.get("apiClientId"),
+        merchantOrderNo: parsed.data,
+        patch,
+        actor: `api:${context.get("apiClientId")}`.slice(0, 64),
+        now,
+        publicOrigin: dependencies.config.publicOrigin,
+      });
+      if (!result.ok) {
+        const status = result.failure.code === "order_not_found" ? 404 : result.failure.code === "validation_failed" ? 422 : 409;
+        throw new HttpApiError(status, result.failure.code, result.failure.message);
+      }
+      return context.json({ data: result.row });
     },
   );
 
