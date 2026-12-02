@@ -29,12 +29,23 @@ import {
   EmptyTitle,
 } from "@/components/admin-empty";
 import { QueryView } from "@/components/request-state";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/admin-dialog";
 import { useWorkspace } from "@/workspace";
 import { workspaceScope } from "@/lib/workspace-scope";
 import { money, dateTime } from "@/lib/format";
 import { Link } from "@/navigation";
 import {
   RECEIVED_SHOP_STATUS,
+  REVIEW_STATUSES,
   REVIEW_STATUS_LABELS,
   SHOP_STATUS_LABELS,
   SHOP_STATUSES,
@@ -254,33 +265,13 @@ function ShopRow({
           {row.apple_processing ? <Badge variant="warning">处理中</Badge> : null}
         </div>
       </TableCell>
-      <TableCell>
-        <div className="flex flex-wrap items-center gap-1">
-          <Badge variant={reviewStatus === "approved" ? "success" : "warning"}>
-            {REVIEW_STATUS_LABELS[reviewStatus]}
-          </Badge>
-          {reviewStatus === "pending" ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={pending}
-              onClick={() => onPatch({ review_status: "approved" })}
-            >
-              审核通过
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={pending}
-              onClick={() => onPatch({ review_status: "pending" })}
-            >
-              审核中
-            </Button>
-          )}
-        </div>
+      <TableCell data-review-status={reviewStatus}>
+        <ReviewStatusControl
+          merchantOrderNo={row.merchant_order_no}
+          pending={pending}
+          reviewStatus={reviewStatus}
+          onPatch={onPatch}
+        />
       </TableCell>
       <TableCell className="tabular-nums">{money(row.payable_amount_cents)}</TableCell>
       <TableCell className="text-xs text-muted-foreground">{dateTime(row.created_at)}</TableCell>
@@ -303,6 +294,65 @@ function ShopRow({
         ) : null}
       </TableCell>
     </TableRow>
+  );
+}
+
+function ReviewStatusControl({
+  merchantOrderNo,
+  pending,
+  reviewStatus,
+  onPatch,
+}: {
+  merchantOrderNo: string;
+  pending: boolean;
+  reviewStatus: ReviewStatus;
+  onPatch: (body: { review_status: ReviewStatus }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = REVIEW_STATUS_LABELS[reviewStatus];
+  return (
+    <Dialog open={open} onOpenChange={setOpen} presentation="dialog">
+      <Badge
+        variant={reviewStatus === "approved" ? "success" : "warning"}
+        render={<button type="button" disabled={pending} />}
+        className="cursor-pointer"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`当前审核状态：${label}，点击切换`}
+        onClick={() => { if (!pending) setOpen(true); }}
+      >
+        {label}
+      </Badge>
+      <DialogContent kind="compact">
+        <DialogHeader>
+          <DialogTitle>切换审核状态</DialogTitle>
+          <DialogDescription>
+            {merchantOrderNo}。审核中时买家看加群，审核通过后可下载。
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="gap-2">
+          {REVIEW_STATUSES.map((status) => (
+            <Button
+              key={status}
+              type="button"
+              variant={status === reviewStatus ? "secondary" : "outline"}
+              disabled={pending}
+              aria-pressed={status === reviewStatus}
+              onClick={() => {
+                if (status !== reviewStatus) onPatch({ review_status: status });
+                setOpen(false);
+              }}
+            >
+              {REVIEW_STATUS_LABELS[status]}
+              {status === reviewStatus ? "（当前）" : ""}
+            </Button>
+          ))}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
