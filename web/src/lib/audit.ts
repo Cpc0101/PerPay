@@ -107,6 +107,7 @@ const actions: Readonly<Record<string, string>> = {
   "settings.provider_application_key_regenerated": "重新生成应用密钥", "settings.provider_application_key_prepared": "准备应用密钥",
   "settings.provider_application_key_activated": "启用应用密钥", "settings.provider_application_key_discarded": "放弃待用密钥",
   "qnq.shop_status_changed": "更新应用订单状态",
+  "qnq.catalog_changed": "更新精选应用",
   "orders.created": "创建订单", "orders.checkout_closed": "关闭收银台", "orders.checkout_expired": "收银台已过期",
   "orders.export_generated": "导出订单", "orders.refund_mark": "更新退款标记",
   "financial.auto_settlement": "自动确认收款", "financial.manual_settlement": "人工确认收款",

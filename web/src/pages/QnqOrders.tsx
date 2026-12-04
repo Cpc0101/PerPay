@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { Copy, Ticket } from "lucide-react";
+import { Copy } from "lucide-react";
 import { ListLayout, ListToolbarPart } from "@/components/list-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,7 @@ import { useWorkspace } from "@/workspace";
 import { workspaceScope } from "@/lib/workspace-scope";
 import { money, dateTime } from "@/lib/format";
 import { Link } from "@/navigation";
+import { QnqShopTabs } from "@/components/qnq-shop-tabs";
 import {
   RECEIVED_SHOP_STATUS,
   REVIEW_STATUSES,
@@ -137,8 +138,7 @@ export default function QnqOrders() {
     <ListLayout className="w-full" data-business-list="qnq-orders">
       <ListToolbarPart area="leading">
         <div className="flex min-w-0 items-center gap-2">
-          <Ticket className="size-4 text-muted-foreground" />
-          <span className="truncate text-sm font-medium">应用订单</span>
+          <QnqShopTabs active="orders" />
           {query.data ? (
             <span className="text-xs text-muted-foreground tabular-nums">
               {counts.total} 笔

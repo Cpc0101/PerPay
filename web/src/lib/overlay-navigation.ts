@@ -105,7 +105,7 @@ export function withOverlayTarget(background: Pick<Location, "pathname" | "searc
 export function overlayOwner(target: Pick<Path, "pathname">): string { return "overlay:" + target.pathname; }
 
 export function isOverlayBackground(pathname: string): boolean {
-  return !overlayRoute(pathname) && /^\/(?:$|orders\/?$|qnq\/?$|notifications\/?$|work-items\/?$|reconciliation\/?$|ledger\/?$|audit\/?$|system\/?$|sites\/?$|settings(?:\/onboarding(?:\/[^/]+)?|\/[^/]+)?\/?$|sites\/[^/]+(?:\/(?:orders|qnq|notifications|work-items|settings(?:\/[^/]+)?))?\/?$)/.test(pathname);
+  return !overlayRoute(pathname) && /^\/(?:$|orders\/?$|qnq-apps\/?$|qnq\/?$|notifications\/?$|work-items\/?$|reconciliation\/?$|ledger\/?$|audit\/?$|system\/?$|sites\/?$|settings(?:\/onboarding(?:\/[^/]+)?|\/[^/]+)?\/?$|sites\/[^/]+(?:\/(?:orders|qnq-apps|qnq|notifications|work-items|settings(?:\/[^/]+)?))?\/?$)/.test(pathname);
 }
 
 export type OverlayHistory = {

@@ -16,6 +16,7 @@ import {
   type ReconcileEntryResult,
 } from "../src/reconciliation/index.ts";
 import { createConfiguredHttpServices, HTTP_TEST_ADMIN_PASSWORD } from "./http-fixture.ts";
+import type { QnqCatalogGateway } from "../src/qnq/catalog.ts";
 
 const ADMIN_PASSWORD = HTTP_TEST_ADMIN_PASSWORD;
 export const PUBLIC_ORIGIN = "http://localhost:6190";
@@ -49,9 +50,23 @@ export interface ReconciliationHttpFixture {
   readonly recordDebit: (externalEventId: string, amountCents: number, occurrenceOffset: number) => LedgerEntry;
 }
 
+export type HttpFixtureExtras = {
+  qnqCatalog?: QnqCatalogGateway | null;
+};
+
 export async function withHttpFixture(
   operation: (fixture: ReconciliationHttpFixture) => Promise<void>,
+): Promise<void>;
+export async function withHttpFixture(
+  extras: HttpFixtureExtras,
+  operation: (fixture: ReconciliationHttpFixture) => Promise<void>,
+): Promise<void>;
+export async function withHttpFixture(
+  operationOrExtras: ((fixture: ReconciliationHttpFixture) => Promise<void>) | HttpFixtureExtras,
+  maybeOperation?: (fixture: ReconciliationHttpFixture) => Promise<void>,
 ): Promise<void> {
+  const extras = typeof operationOrExtras === "function" ? {} : operationOrExtras;
+  const operation = typeof operationOrExtras === "function" ? operationOrExtras : maybeOperation!;
   const directory = mkdtempSync(join(tmpdir(), "perpay-reconciliation-http-"));
   const baseTime = Date.now();
   const services = await createConfiguredHttpServices({
@@ -114,6 +129,7 @@ export async function withHttpFixture(
         reconciliation, ledger, webhookStore: webhooks,
         startedAt: new Date(0),
         clock: () => baseTime,
+        ...(extras.qnqCatalog !== undefined ? { qnqCatalog: extras.qnqCatalog } : {}),
         ledgerHealth: () => ({
           enabled: true,
           state: "healthy" as const,
