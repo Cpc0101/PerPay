@@ -6,6 +6,7 @@ import { createApp } from '../src/http/app.ts';
 import { HTTP_TEST_ADMIN_PASSWORD } from './http-fixture.ts';
 import { createOrderRequestSchema } from '../src/orders/model.ts';
 import { SITE_ADMIN_ROUTES } from '../src/sites/admin-scope.ts';
+import { TenantStore } from '../src/tenants/store.ts';
 import { LedgerStore } from '../src/ledger/store.ts';
 import { ReconciliationStore } from '../src/reconciliation/store.ts';
 import { WebhookStore } from '../src/notifications/store.ts';
@@ -428,6 +429,13 @@ it('covers every registered site route with real foreign resources and scoped po
                 matchId: settled.paymentMatchId, exceptionId: late.exceptionId, deliveryId: claim.delivery.deliveryId };
         };
         const local = seed(a.clientId, 'matrix-a', 10000), foreign = seed(b.clientId, 'matrix-b', 20000);
+        const tenants = new TenantStore(f.database, f.now);
+        const foreignSku = tenants.createSku(b.clientId, {
+            sku_code: 'foreign1', name: 'B SKU', amount_cents: 1500, kind: 'generic', active: true,
+        });
+        const deletableSku = tenants.createSku(b.clientId, {
+            sku_code: 'deletable', name: 'B delete', amount_cents: 1600, kind: 'generic', active: true,
+        });
         const sharedEntry = credit(59999);
         const timestamp = (value: number) => new Date(value + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
         const conflictDetail = { accountLogId: sharedEntry.externalEventId, occurredAt: timestamp(sharedEntry.occurredAt),
@@ -502,6 +510,21 @@ it('covers every registered site route with real foreign resources and scoped po
             'POST /test-payments': { path: '/test-payments' + foreignOrderQuery, body: testPayment, queryBoundaryOnly: true },
             'GET /qnq/orders': { path: '/qnq/orders' + foreignOrderQuery, queryBoundaryOnly: true },
             'POST /qnq/orders/:orderId/status': { path: `/qnq/orders/${foreign.paid.orderId}/status`, body: { shop_status: 'minted' } },
+            'GET /skus': { path: '/skus' + foreignOrderQuery, queryBoundaryOnly: true },
+            'POST /skus': { path: '/skus' + foreignOrderQuery, body: { sku_code: 'matrix-x', name: 'X', amount_cents: 100, kind: 'generic', active: true }, queryBoundaryOnly: true },
+            'GET /skus/:skuId': { path: '/skus/' + foreignSku.sku_id },
+            'PUT /skus/:skuId': { path: '/skus/' + foreignSku.sku_id, body: { active: false } },
+            'DELETE /skus/:skuId': {
+                path: '/skus/' + deletableSku.sku_id,
+                ownerControl: async () => {
+                    await denied('DELETE /skus/:skuId foreign', '/skus/' + deletableSku.sku_id, 'DELETE', undefined);
+                    const removed = await request(b.clientId, '/skus/' + deletableSku.sku_id, 'DELETE');
+                    assert.equal(removed.status, 204, await removed.clone().text());
+                    await denied('DELETE /skus/:skuId replay', '/skus/' + deletableSku.sku_id, 'DELETE', undefined);
+                },
+            },
+            'GET /tenant-hostnames': { path: '/tenant-hostnames' + foreignOrderQuery, queryBoundaryOnly: true },
+            'PUT /tenant-hostnames': { path: '/tenant-hostnames' + foreignOrderQuery, body: { hostnames: ['shop.example.test'] }, queryBoundaryOnly: true },
             'GET /orders/by-merchant-no/:merchantOrderNo': { path: '/orders/by-merchant-no/' + foreign.paid.merchantOrderNo },
             'GET /orders/:orderId': { path: '/orders/' + foreign.paid.orderId },
             'GET /orders/:orderId/checkout': { path: `/orders/${foreign.paid.orderId}/checkout`, successStatus: 302 },
@@ -633,6 +656,29 @@ it('covers every registered site route with real foreign resources and scoped po
                 const created = (await response.json() as { data: { order_id: string } }).data;
                 assert.equal(f.database.read(db => db.prepare('SELECT api_client_id FROM payment_orders WHERE order_id = ?').get(created.order_id)?.api_client_id), a.clientId);
                 assert.deepEqual(await data('/orders', b.clientId), foreignBefore);
+            },
+            'GET /skus': async () => {
+                const rows = await data<{ sku_code: string; client_id: string }[]>('/skus');
+                assert.ok(rows.every(row => row.client_id === a.clientId));
+                assert.equal((await data<{ sku_code: string }[]>('/skus', b.clientId)).some(row => row.sku_code === 'foreign1'), true);
+            },
+            'POST /skus': async () => {
+                const foreignBefore = await data('/skus', b.clientId);
+                const response = await request(a.clientId, '/skus', 'POST', {
+                    sku_code: 'matrix-a-sku', name: 'A SKU', amount_cents: 1800, kind: 'generic', active: true,
+                });
+                assert.equal(response.status, 201, await response.clone().text());
+                assert.deepEqual(await data('/skus', b.clientId), foreignBefore);
+            },
+            'GET /tenant-hostnames': async () => {
+                const localHosts = await data<{ hostnames: string[] }>('/tenant-hostnames');
+                assert.deepEqual(localHosts.hostnames, []);
+            },
+            'PUT /tenant-hostnames': async () => {
+                const response = await request(a.clientId, '/tenant-hostnames', 'PUT', { hostnames: ['a.example.test'] });
+                assert.equal(response.status, 200, await response.clone().text());
+                assert.deepEqual((await data<{ hostnames: string[] }>('/tenant-hostnames')).hostnames, ['a.example.test']);
+                assert.deepEqual((await data<{ hostnames: string[] }>('/tenant-hostnames', b.clientId)).hostnames, []);
             },
         };
         assert.deepEqual(Object.keys(scopedControls).sort(), Object.entries(cases)

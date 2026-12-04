@@ -59,6 +59,7 @@ const globalPageTitles: Record<NavigationSection, string> = {
   orders: "全部订单",
   qnq: "应用订单",
   "qnq-apps": "应用列表",
+  skus: "租户 SKU",
   "work-items": "全部待处理",
   notifications: "全部通知",
   settings: "系统设置",
@@ -174,6 +175,7 @@ function Workspace() {
             "/orders": "本站订单",
             "/qnq": "应用订单",
             "/qnq-apps": "应用列表",
+            "/skus": "租户 SKU",
             "/notifications": "本站通知",
             "/work-items": "本站待处理",
             "/settings": "网站设置",
@@ -317,6 +319,12 @@ export const appRoutes = createRoutesFromElements(
       })}
     />
     <Route
+      path="skus"
+      lazy={async () => ({
+        Component: (await import("./pages/TenantSkus")).default,
+      })}
+    />
+    <Route
       path="orders/:orderId"
       element={<LegacyOverlayRedirect />}
     />
@@ -397,6 +405,12 @@ export const appRoutes = createRoutesFromElements(
         path="qnq-apps"
         lazy={async () => ({
           Component: (await import("./pages/QnqApps")).default,
+        })}
+      />
+      <Route
+        path="skus"
+        lazy={async () => ({
+          Component: (await import("./pages/TenantSkus")).default,
         })}
       />
       <Route

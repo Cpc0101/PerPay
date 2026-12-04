@@ -43,6 +43,7 @@ import {
   type OrderProjection,
   type PublicCheckoutProjection,
 } from "./model.ts";
+import { withUniqueCentsPayload } from "../qnq/unique-cents.ts";
 
 export {
   COLLECTION_PROFILE_FINGERPRINT_VERSION,
@@ -352,7 +353,10 @@ export class OrderService {
           ? {
               payableAmountCents: aggregate.order.payableAmountCents,
               currency: aggregate.order.currency,
-              collectionCodePayload: aggregate.collectionProfile.codePayload,
+              collectionCodePayload: withUniqueCentsPayload(
+                aggregate.order.payableAmountCents,
+                aggregate.collectionProfile.codePayload,
+              ),
             }
           : null,
       checkout: checkoutProjection(aggregate),

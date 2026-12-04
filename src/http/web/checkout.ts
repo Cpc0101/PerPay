@@ -95,7 +95,10 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
       : (input.qrImageUrl ?? checkoutQrPath(input.checkoutToken)),
     qrAvailable: input.qrImageUrl !== null,
     alipayLaunchAvailable: order?.paymentInstructions
-      ? alipayQrLaunchUrl(order.paymentInstructions.collectionCodePayload) !== null
+      ? alipayQrLaunchUrl(
+          order.paymentInstructions.collectionCodePayload,
+          order.paymentInstructions.payableAmountCents,
+        ) !== null
       : false,
     initialError: input.initialError,
     checkout: order

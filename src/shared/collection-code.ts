@@ -51,7 +51,8 @@ function withAlipayAmountQueries(payload: string, yuan: string): string {
  */
 export function alipayQrLaunchUrl(value: string, amountCents?: number): string | null {
   if (collectionCodeError(value) !== null) return null;
-  const yuan = amountCents === undefined ? null : formatAlipayYuanAmount(amountCents);
+  const remoteCollect = /qr\.alipay\.com\/45t/i.test(value);
+  const yuan = remoteCollect || amountCents === undefined ? null : formatAlipayYuanAmount(amountCents);
   const qrcode = yuan ? withAlipayAmountQueries(value, yuan) : value;
   const encoded = collectionCodeError(qrcode) === null ? qrcode : value;
   const scheme = `alipays://platformapi/startapp?saId=10000007&qrcode=${encodeURIComponent(encoded)}`;

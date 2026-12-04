@@ -44,6 +44,8 @@ node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json
 
 后台路径：`/admin/qnq/`（侧栏「全局管理 → 应用订单」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。
 
+租户 SKU（`kind=qnq`）的店内结账仍创建原生 `payment_orders`，因此会出现在本列表。全能签网站 HMAC `/checkout` 不走手机号商店；价格可从公开 SKU 读取，见 [tenants.md](tenants.md)。
+
 ## 应用列表（精选 catalog）
 
 侧栏「应用订单」旁的「应用列表」打开 `/admin/qnq-apps/`。列表只读全能签 `catalog.json`（精选应用），与 `GET /api/catalog` 同源。不要把「我的签名」用户上传并进精选。

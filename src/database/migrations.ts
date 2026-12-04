@@ -5195,4 +5195,84 @@ export const migrations: readonly Migration[] = [
         );
     `,
   },
+  {
+    version: 57,
+    name: "checkout_display_v2_contract",
+    sql: `
+      INSERT INTO system_metadata (key, value, updated_at)
+      VALUES ('site_display_schema_version', '2', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+    `,
+  },
+  {
+    version: 58,
+    name: "tenant_commerce",
+    sql: `
+      CREATE TABLE tenant_hostnames (
+        hostname TEXT PRIMARY KEY CHECK (
+          length(hostname) BETWEEN 1 AND 253
+          AND hostname NOT GLOB '*:*'
+        ),
+        client_id TEXT NOT NULL REFERENCES sites(client_id),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0)
+      ) STRICT;
+      CREATE INDEX tenant_hostnames_client_idx ON tenant_hostnames(client_id, hostname);
+
+      CREATE TABLE tenant_skus (
+        sku_id TEXT PRIMARY KEY CHECK (length(sku_id) = 36),
+        client_id TEXT NOT NULL REFERENCES sites(client_id),
+        sku_code TEXT NOT NULL CHECK (
+          length(sku_code) BETWEEN 1 AND 64
+          AND sku_code GLOB '[A-Za-z0-9]*'
+          AND sku_code NOT GLOB '*[^A-Za-z0-9._-]*'
+        ),
+        name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1 AND amount_cents <= 9999999998),
+        kind TEXT NOT NULL CHECK (kind IN ('generic', 'qnq')),
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0),
+        updated_at INTEGER NOT NULL CHECK (updated_at >= 0),
+        UNIQUE (client_id, sku_code)
+      ) STRICT;
+      CREATE INDEX tenant_skus_client_active_idx ON tenant_skus(client_id, active, sku_code);
+
+      CREATE TABLE tenant_users (
+        user_id TEXT PRIMARY KEY CHECK (length(user_id) = 36),
+        client_id TEXT NOT NULL REFERENCES sites(client_id),
+        phone TEXT NOT NULL CHECK (length(phone) BETWEEN 8 AND 16),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0),
+        UNIQUE (client_id, phone)
+      ) STRICT;
+      CREATE INDEX tenant_users_phone_idx ON tenant_users(phone, client_id);
+
+      CREATE TABLE tenant_otp_challenges (
+        challenge_id TEXT PRIMARY KEY CHECK (length(challenge_id) = 36),
+        client_id TEXT NOT NULL REFERENCES sites(client_id),
+        phone TEXT NOT NULL CHECK (length(phone) BETWEEN 8 AND 16),
+        code_digest TEXT NOT NULL CHECK (length(code_digest) = 64),
+        expires_at INTEGER NOT NULL CHECK (expires_at >= 0),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0),
+        consumed_at INTEGER CHECK (consumed_at IS NULL OR consumed_at >= 0)
+      ) STRICT;
+      CREATE INDEX tenant_otp_phone_idx ON tenant_otp_challenges(client_id, phone, created_at);
+
+      CREATE TABLE tenant_sessions (
+        session_id TEXT PRIMARY KEY CHECK (length(session_id) = 36),
+        user_id TEXT NOT NULL REFERENCES tenant_users(user_id),
+        token_digest TEXT NOT NULL UNIQUE CHECK (length(token_digest) = 64),
+        expires_at INTEGER NOT NULL CHECK (expires_at >= 0),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0)
+      ) STRICT;
+      CREATE INDEX tenant_sessions_user_idx ON tenant_sessions(user_id, expires_at);
+
+      CREATE TABLE tenant_order_skus (
+        order_id TEXT PRIMARY KEY,
+        sku_id TEXT NOT NULL REFERENCES tenant_skus(sku_id),
+        user_id TEXT REFERENCES tenant_users(user_id),
+        kind TEXT NOT NULL CHECK (kind IN ('generic', 'qnq')),
+        created_at INTEGER NOT NULL CHECK (created_at >= 0)
+      ) STRICT;
+      CREATE INDEX tenant_order_skus_sku_idx ON tenant_order_skus(sku_id, created_at);
+    `,
+  },
 ] as const;

@@ -58,6 +58,8 @@ export const SITE_ADMIN_ROUTES = [
     ["POST", "/work-items/:type/:resourceId/actions/restore"],
     ["GET", "/orders"], ["POST", "/orders/export"], ["POST", "/test-payments"],
     ["GET", "/qnq/orders"], ["POST", "/qnq/orders/:orderId/status"],
+    ["GET", "/skus"], ["POST", "/skus"], ["GET", "/skus/:skuId"], ["PUT", "/skus/:skuId"], ["DELETE", "/skus/:skuId"],
+    ["GET", "/tenant-hostnames"], ["PUT", "/tenant-hostnames"],
     ["GET", "/orders/by-merchant-no/:merchantOrderNo"], ["GET", "/orders/:orderId"],
     ["GET", "/orders/:orderId/checkout"], ["GET", "/orders/:orderId/notifications/deliveries"], ["PUT", "/orders/:orderId/refund-mark"],
     ["GET", "/webhooks/deliveries"], ["GET", "/webhooks/deliveries/:deliveryId"],

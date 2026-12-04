@@ -158,6 +158,21 @@ import {
   type ShopStatus,
 } from "../qnq/shop-orders.ts";
 import {
+  createSkuInputSchema,
+  normalizeHostname,
+  sendOtpInputSchema,
+  shopCheckoutInputSchema,
+  updateSkuInputSchema,
+  verifyOtpInputSchema,
+} from "../tenants/model.ts";
+import { TenantError, TenantStore } from "../tenants/store.ts";
+import { createSmsSender, type SmsSender } from "../tenants/sms.ts";
+import {
+  renderShopCatalog,
+  renderShopError,
+  renderShopLogin,
+} from "../tenants/shop-html.ts";
+import {
   createQnqCatalogGateway,
   QnqCatalogError,
   type QnqCatalogGateway,
@@ -188,6 +203,9 @@ const SESSION_COOKIE = "perpay_session";
 const SECURE_SESSION_COOKIE = "__Host-perpay_session";
 const CSRF_COOKIE = "perpay_csrf";
 const SECURE_CSRF_COOKIE = "__Host-perpay_csrf";
+const SHOP_SESSION_COOKIE = "perpay_shop_session";
+const SECURE_SHOP_SESSION_COOKIE = "__Host-perpay_shop_session";
+const SHOP_SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_COOKIE_MAX_AGE_SECONDS = 12 * 60 * 60;
 const MAX_JSON_BODY_BYTES = 16 * 1024;
 const MAX_PASSWORD_BYTES = 1024;
@@ -311,6 +329,7 @@ export interface AppDependencies {
   readonly checkoutVerification?: ((orderId: string) => CheckoutVerification | undefined) | undefined;
   readonly requestCheckoutVerification?: ((orderId: string) => CheckoutVerification | undefined) | undefined;
   readonly onOrderAvailable?: ((orderId: string) => void) | undefined;
+  readonly sms?: SmsSender | undefined;
   readonly qnqCatalog?: QnqCatalogGateway | null;
 }
 
@@ -400,6 +419,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     clock: dependencies.clock,
   });
   const backupCatalog = createBackupCatalogProvider(dependencies.config.backupDir);
+  const tenants = new TenantStore(dependencies.database, dependencies.clock ?? Date.now);
+  const sms = dependencies.sms ?? createSmsSender();
 
   app.use("*", async (context, next) => {
     const supplied = context.req.header("x-request-id");
@@ -709,6 +730,247 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     context.header("content-type", "image/svg+xml; charset=utf-8");
     context.header("content-disposition", "inline; filename=perpay-collection-code.svg");
     return context.body(svg);
+  });
+
+  const shopHostname = (context: Context<AppEnvironment>) =>
+    new URL(context.req.url).searchParams.get("hostname") ??
+    context.req.header("x-forwarded-host") ??
+    context.req.header("host") ??
+    null;
+  const requireTenant = (context: Context<AppEnvironment>) => {
+    const clientId = tenants.resolveTenant(shopHostname(context), new URL(context.req.url).searchParams.get("hostname"));
+    if (!clientId) throw new HttpApiError(404, "site_not_found", "无法根据域名识别业务网站");
+    return clientId;
+  };
+  const shopUser = (context: Context<AppEnvironment>) =>
+    tenants.authenticate(getCookie(context, shopSessionCookieName(dependencies.config.secureCookies)));
+  const writeShopSession = (context: Context<AppEnvironment>, token: string) => {
+    setCookie(context, shopSessionCookieName(dependencies.config.secureCookies), token, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+      secure: dependencies.config.secureCookies,
+      maxAge: SHOP_SESSION_MAX_AGE_SECONDS,
+    });
+  };
+  const clearShopSession = (context: Context<AppEnvironment>) => {
+    deleteCookie(context, shopSessionCookieName(dependencies.config.secureCookies), {
+      path: "/",
+      secure: dependencies.config.secureCookies,
+      sameSite: "Lax",
+    });
+  };
+  const createShopOrder = (context: Context<AppEnvironment>, clientId: string, skuId: string, userId: string | null) => {
+    if (!dependencies.sites) throw new HttpApiError(404, "site_not_found", "业务网站不存在");
+    const sku = tenants.getSku(skuId, clientId);
+    if (!sku || !sku.active) throw new HttpApiError(404, "order_not_found", "SKU 不存在或已停售");
+    const site = dependencies.sites.get(clientId);
+    if (!site) throw new HttpApiError(404, "site_not_found", "业务网站不存在");
+    const merchantOrderNo = `SHOP${Date.now()}${randomBytes(3).toString("hex")}`;
+    // Shop orders stay on PerPay. Do not set return_url/notify_url: site origins
+    // are the QNQ website, and an unknown merchant_order_no would 410 that webhook.
+    requirePaymentDatabaseReady(dependencies);
+    const created = dependencies.orders.forSite(clientId).create(
+      createOrderRequestSchema.parse({
+        idempotency_key: `shop:${userId ?? "anon"}:${sku.sku_id}:${merchantOrderNo}`,
+        merchant_order_no: merchantOrderNo,
+        amount_cents: sku.amount_cents,
+        product_name: sku.name,
+      }),
+      () => requirePaymentBackgroundReady(dependencies),
+    );
+    tenants.attachOrderSku(created.order.orderId, sku, userId);
+    try {
+      dependencies.onOrderAvailable?.(created.order.orderId);
+    } catch (error) {
+      console.error(JSON.stringify({
+        level: "error",
+        event: "order_reconciliation_trigger_failed",
+        request_id: context.get("requestId"),
+        error_type: error instanceof Error ? error.name : "unknown_error",
+      }));
+    }
+    const data = serializeOrder(created.order, dependencies.config.publicOrigin);
+    return { created, sku, data };
+  };
+
+  app.get("/shop", (context) => {
+    const clientId = tenants.resolveTenant(shopHostname(context), new URL(context.req.url).searchParams.get("hostname"));
+    if (!clientId) {
+      return context.html(renderShopError("未识别的站点", "请用该业务网站的域名打开，或为网站绑定 hostname。", context.get("cspNonce")), 404);
+    }
+    const site = dependencies.sites?.get(clientId);
+    const user = shopUser(context);
+    const skus = tenants.listSkus(clientId, true);
+    return context.html(renderShopCatalog({
+      tenantName: site?.configuration.name ?? "商店",
+      hostname: normalizeHostname(shopHostname(context) ?? "") ?? "",
+      phone: user && user.client_id === clientId ? user.phone : null,
+      skus,
+      cspNonce: context.get("cspNonce"),
+    }));
+  });
+  app.get("/shop/login", (context) => {
+    requireTenant(context);
+    return context.html(renderShopLogin({
+      skuId: new URL(context.req.url).searchParams.get("sku_id"),
+      sent: new URL(context.req.url).searchParams.get("sent") === "1",
+      debugCode: new URL(context.req.url).searchParams.get("code"),
+      error: new URL(context.req.url).searchParams.get("error"),
+      cspNonce: context.get("cspNonce"),
+    }));
+  });
+  app.get("/shop/logout", (context) => {
+    const token = getCookie(context, shopSessionCookieName(dependencies.config.secureCookies));
+    tenants.revokeSession(token);
+    clearShopSession(context);
+    return context.redirect("/shop", 302);
+  });
+  app.post("/shop/otp", async (context) => {
+    const clientId = requireTenant(context);
+    const fields = await readShopFields(context);
+    const parsed = sendOtpInputSchema.safeParse({ phone: fields.phone });
+    if (!parsed.success) {
+      return context.html(renderShopLogin({
+        error: "请填写有效的手机号",
+        skuId: fields.sku_id || null,
+        cspNonce: context.get("cspNonce"),
+      }), 422);
+    }
+    const issued = tenants.issueOtp(clientId, parsed.data.phone);
+    let delivery;
+    try {
+      delivery = await sms.send({
+        phone: parsed.data.phone,
+        code: issued.code,
+        tenant: clientId,
+        hostname: normalizeHostname(shopHostname(context) ?? ""),
+      });
+    } catch {
+      return context.html(renderShopLogin({
+        phone: parsed.data.phone,
+        error: "验证码发送失败，请稍后重试",
+        skuId: fields.sku_id || null,
+        cspNonce: context.get("cspNonce"),
+      }), 503);
+    }
+    const next = new URL("/shop/login", dependencies.config.publicOrigin);
+    next.searchParams.set("sent", "1");
+    next.searchParams.set("phone", parsed.data.phone);
+    if (fields.sku_id) next.searchParams.set("sku_id", fields.sku_id);
+    if (delivery.echoed) next.searchParams.set("code", issued.code);
+    return context.redirect(next.pathname + next.search, 303);
+  });
+  app.post("/shop/verify", async (context) => {
+    const clientId = requireTenant(context);
+    const fields = await readShopFields(context);
+    const parsed = verifyOtpInputSchema.safeParse({ phone: fields.phone, code: fields.code });
+    if (!parsed.success) {
+      return context.html(renderShopLogin({
+        ...(fields.phone ? { phone: fields.phone } : {}),
+        error: "请填写手机号和 6 位验证码",
+        skuId: fields.sku_id || null,
+        cspNonce: context.get("cspNonce"),
+      }), 422);
+    }
+    const user = tenants.verifyOtp(clientId, parsed.data.phone, parsed.data.code);
+    const session = tenants.createSession(user);
+    writeShopSession(context, session.token);
+    if (fields.sku_id) {
+      const order = createShopOrder(context, clientId, fields.sku_id, user.user_id);
+      return context.redirect(order.data.checkout.checkout_url, 303);
+    }
+    return context.redirect("/shop", 303);
+  });
+  app.post("/shop/checkout", async (context) => {
+    const clientId = requireTenant(context);
+    const fields = await readShopFields(context);
+    const user = shopUser(context);
+    if (!user || user.client_id !== clientId) {
+      const login = new URL("/shop/login", dependencies.config.publicOrigin);
+      if (fields.sku_id) login.searchParams.set("sku_id", fields.sku_id);
+      return context.redirect(login.pathname + login.search, 303);
+    }
+    const parsed = shopCheckoutInputSchema.safeParse({ sku_id: fields.sku_id });
+    if (!parsed.success) {
+      return context.html(renderShopError("无法下单", "请选择商品", context.get("cspNonce")), 422);
+    }
+    const order = createShopOrder(context, clientId, parsed.data.sku_id, user.user_id);
+    return context.redirect(order.data.checkout.checkout_url, 303);
+  });
+
+  app.get("/api/public/v1/shop/skus", (context) => {
+    const clientId = requireTenant(context);
+    const skuCode = new URL(context.req.url).searchParams.get("sku_code");
+    const rows = tenants.listSkus(clientId, true).filter((sku) => !skuCode || sku.sku_code === skuCode);
+    return context.json({
+      data: rows.map(serializeTenantSku),
+    });
+  });
+  app.get("/api/public/v1/shop/session", (context) => {
+    const clientId = requireTenant(context);
+    const user = shopUser(context);
+    if (!user || user.client_id !== clientId) {
+      throw new HttpApiError(401, "session_invalid", "请先用手机号登录");
+    }
+    return context.json({ data: { user_id: user.user_id, phone: user.phone, client_id: user.client_id } });
+  });
+  app.post("/api/public/v1/shop/otp", async (context) => {
+    requireJsonContentType(context);
+    const clientId = requireTenant(context);
+    const body = await readJson(context, sendOtpInputSchema, MAX_JSON_BODY_BYTES);
+    const issued = tenants.issueOtp(clientId, body.phone);
+    let delivery;
+    try {
+      delivery = await sms.send({
+        phone: body.phone,
+        code: issued.code,
+        tenant: clientId,
+        hostname: normalizeHostname(shopHostname(context) ?? ""),
+      });
+    } catch {
+      throw new HttpApiError(503, "system_not_ready", "验证码发送失败，请稍后重试", 5);
+    }
+    return context.json({
+      data: {
+        expires_at: new Date(issued.expiresAt).toISOString(),
+        provider: delivery.provider,
+        ...(delivery.echoed ? { debug_code: issued.code } : {}),
+      },
+    });
+  });
+  app.post("/api/public/v1/shop/verify", async (context) => {
+    requireJsonContentType(context);
+    const clientId = requireTenant(context);
+    const body = await readJson(context, verifyOtpInputSchema, MAX_JSON_BODY_BYTES);
+    const user = tenants.verifyOtp(clientId, body.phone, body.code);
+    const session = tenants.createSession(user);
+    writeShopSession(context, session.token);
+    return context.json({
+      data: {
+        user_id: user.user_id,
+        phone: user.phone,
+        client_id: user.client_id,
+        expires_at: new Date(session.expires_at).toISOString(),
+      },
+    });
+  });
+  app.post("/api/public/v1/shop/logout", (context) => {
+    tenants.revokeSession(getCookie(context, shopSessionCookieName(dependencies.config.secureCookies)));
+    clearShopSession(context);
+    return context.body(null, 204);
+  });
+  app.post("/api/public/v1/shop/checkout", async (context) => {
+    requireJsonContentType(context);
+    const clientId = requireTenant(context);
+    const user = shopUser(context);
+    if (!user || user.client_id !== clientId) {
+      throw new HttpApiError(401, "session_invalid", "请先用手机号登录");
+    }
+    const body = await readJson(context, shopCheckoutInputSchema, MAX_JSON_BODY_BYTES);
+    const order = createShopOrder(context, clientId, body.sku_id, user.user_id);
+    context.header("location", order.data.checkout.checkout_url);
+    return context.json({ data: { order: order.data, sku: serializeTenantSku(order.sku) } }, order.created.created ? 201 : 200);
   });
 
   app.post("/api/admin/v1/setup", async (context) => {
@@ -1265,6 +1527,47 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       });
     });
     return context.json({ data: result.row });
+  });
+
+  const tenantClientId = (context: Context<AppEnvironment>) => context.get("adminSiteId");
+  app.get("/api/admin/v1/skus", adminSession, (context) => {
+    const clientId = tenantClientId(context);
+    return context.json({ data: tenants.listSkus(clientId).map(serializeTenantSku) });
+  });
+  app.post("/api/admin/v1/skus", adminSession, financialWrite, async (context) => {
+    const body = await readJson(context, createSkuInputSchema, MAX_JSON_BODY_BYTES);
+    const clientId = tenantClientId(context) ?? body.client_id;
+    if (!clientId) throw new HttpApiError(422, "validation_failed", "请选择业务网站");
+    const sku = tenants.createSku(clientId, { ...body, client_id: clientId });
+    return context.json({ data: serializeTenantSku(sku) }, 201);
+  });
+  app.get("/api/admin/v1/skus/:skuId", adminSession, (context) => {
+    const sku = tenants.getSku(context.req.param("skuId"), tenantClientId(context));
+    if (!sku) throw new HttpApiError(404, "order_not_found", "SKU 不存在");
+    return context.json({ data: serializeTenantSku(sku) });
+  });
+  app.put("/api/admin/v1/skus/:skuId", adminSession, financialWrite, async (context) => {
+    const body = await readJson(context, updateSkuInputSchema, MAX_JSON_BODY_BYTES);
+    const sku = tenants.updateSku(context.req.param("skuId"), body, tenantClientId(context));
+    return context.json({ data: serializeTenantSku(sku) });
+  });
+  app.delete("/api/admin/v1/skus/:skuId", adminSession, async (context) => {
+    requireSameOrigin(context, dependencies.config.publicOrigin);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    tenants.deleteSku(context.req.param("skuId"), tenantClientId(context));
+    return context.body(null, 204);
+  });
+  app.get("/api/admin/v1/tenant-hostnames", adminSession, (context) => {
+    const clientId = tenantClientId(context);
+    if (!clientId) throw new HttpApiError(422, "validation_failed", "请选择业务网站");
+    return context.json({ data: { client_id: clientId, hostnames: tenants.listHostnames(clientId) } });
+  });
+  app.put("/api/admin/v1/tenant-hostnames", adminSession, financialWrite, async (context) => {
+    const clientId = tenantClientId(context);
+    if (!clientId) throw new HttpApiError(422, "validation_failed", "请选择业务网站");
+    const body = await readJson(context, z.object({ hostnames: z.array(z.string()).max(16) }).strict(), MAX_JSON_BODY_BYTES);
+    const hostnames = tenants.replaceHostnames(clientId, body);
+    return context.json({ data: { client_id: clientId, hostnames } });
   });
 
   app.get("/api/admin/v1/qnq/apps", adminSession, async (context) => {
@@ -2414,6 +2717,18 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       return errorResponse(context, status, error.code, error.message,
         error.code === "site_client_id_conflict" ? { client_id: error.message } : undefined);
     }
+    if (error instanceof TenantError) {
+      if (error.retryAfterSeconds !== undefined) context.header("retry-after", String(error.retryAfterSeconds));
+      const status = error.code === "site_not_found" || error.code === "order_not_found" ? 404
+        : error.code === "session_invalid" || error.code === "invalid_credentials" ? 401
+        : error.code === "auth_rate_limited" ? 429
+        : error.code === "validation_failed" ? 422
+        : 409;
+      return errorResponse(context, status, error.code, error.message);
+    }
+    if (error instanceof z.ZodError) {
+      return errorResponse(context, 422, "validation_failed", error.issues[0]?.message ?? "校验失败");
+    }
     if (error instanceof QnqCatalogError) return errorResponse(context, error.status, error.code, error.message);
     if (error instanceof AdminOperationError) return errorResponse(context, error.status, error.code, error.message);
     if (error instanceof ForwardedAddressError) {
@@ -2946,6 +3261,49 @@ function clearAuthenticationCookies(context: Context<AppEnvironment>, secure: bo
 
 function sessionCookieName(secure: boolean): string {
   return secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
+}
+
+function shopSessionCookieName(secure: boolean): string {
+  return secure ? SECURE_SHOP_SESSION_COOKIE : SHOP_SESSION_COOKIE;
+}
+
+async function readShopFields(context: Context<AppEnvironment>): Promise<Record<string, string>> {
+  const type = context.req.header("content-type") ?? "";
+  if (/application\/json/i.test(type)) {
+    const payload = await context.req.json().catch(() => ({}));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return {};
+    return Object.fromEntries(
+      Object.entries(payload as Record<string, unknown>).map(([key, value]) => [key, value == null ? "" : String(value)]),
+    );
+  }
+  const payload = await context.req.parseBody();
+  return Object.fromEntries(
+    Object.entries(payload).map(([key, value]) => [key, typeof value === "string" ? value : ""]),
+  );
+}
+
+function serializeTenantSku(sku: {
+  sku_id: string;
+  client_id: string;
+  sku_code: string;
+  name: string;
+  amount_cents: number;
+  kind: string;
+  active: boolean;
+  created_at: number;
+  updated_at: number;
+}) {
+  return {
+    sku_id: sku.sku_id,
+    client_id: sku.client_id,
+    sku_code: sku.sku_code,
+    name: sku.name,
+    amount_cents: sku.amount_cents,
+    kind: sku.kind,
+    active: sku.active,
+    created_at: new Date(sku.created_at).toISOString(),
+    updated_at: new Date(sku.updated_at).toISOString(),
+  };
 }
 
 function csrfCookieName(secure: boolean): string {

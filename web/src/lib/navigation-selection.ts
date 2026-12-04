@@ -6,6 +6,7 @@ export type NavigationSection =
   | "orders"
   | "qnq"
   | "qnq-apps"
+  | "skus"
   | "work-items"
   | "notifications"
   | "settings"
@@ -31,6 +32,7 @@ const SECTION_QUERY_PARAMETERS: Record<NavigationSection, readonly string[]> = {
   orders: ["payment", "checkout", "alipay_account_id", ...LIST_QUERY_PARAMETERS, ...DATE_QUERY_PARAMETERS],
   qnq: ["shop_status", ...LIST_QUERY_PARAMETERS],
   "qnq-apps": [...LIST_QUERY_PARAMETERS],
+  skus: [],
   notifications: ["status", ...LIST_QUERY_PARAMETERS, ...DATE_QUERY_PARAMETERS],
   "work-items": ["type", "visibility", ...LIST_QUERY_PARAMETERS],
   reconciliation: ["tab", "status", "provider_account_key", "alipay_account_id", "direction", "state", "association_status", "has_reversals", "associated_from", "associated_to", "occurred_from", "occurred_to", "min_amount_cents", "max_amount_cents", ...LIST_QUERY_PARAMETERS],
@@ -69,7 +71,7 @@ export function navigationSection(pathname: string): NavigationSection | null {
   const actual = workspaceScope(pathname);
   const path = localPath(pathname);
   if (path === "/") return "overview";
-  const business = /^\/(orders|qnq-apps|qnq|work-items|notifications|settings)(?:\/|$)/.exec(path);
+  const business = /^\/(orders|qnq-apps|qnq|skus|work-items|notifications|settings)(?:\/|$)/.exec(path);
   if (business) return business[1] as NavigationSection;
   if (actual.clientId) {
     return /^\/reconciliation(?:\/|$)/.test(path) ? "work-items" : null;
@@ -110,6 +112,7 @@ function selectionSearch(search: string, clientId: string | null): string {
 export function sidebarHref(section: NavigationSection, selection: WorkspaceScope): string {
   if (section === "qnq") return "/qnq";
   if (section === "qnq-apps") return "/qnq-apps";
+  if (section === "skus") return selection.clientId ? selection.base + "/skus" : "/skus";
   if (section === "reconciliation" || section === "ledger" || section === "system" || section === "audit" || section === "sites") {
     return "/" + section + selectionSearch("", selection.clientId);
   }
