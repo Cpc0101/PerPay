@@ -349,4 +349,52 @@ describe("QNQ shop order overlay", () => {
       assert.equal(payload.data?.shop_status, "redeemed");
     });
   });
+
+  it("does not let QNQ HMAC pending overwrite admin 审核通过 on the same redeem", async () => {
+    await withHttpFixture(async (fixture) => {
+      const settlement = fixture.createSettlement("qnq-review-keep", 2000);
+      const auth = await login(fixture.app);
+      const approved = await postFinancial(
+        fixture.app,
+        `/api/admin/v1/qnq/orders/${settlement.order.orderId}/status`,
+        auth,
+        { review_status: "approved" },
+      );
+      assert.equal(approved.status, 200);
+      assert.equal((await responseData<Record<string, unknown>>(approved)).review_status, "approved");
+
+      const target = `/api/v1/orders/by-merchant-no/${encodeURIComponent(settlement.order.merchantOrderNo)}/qnq-fulfillment`;
+      const body = Buffer.from(JSON.stringify({
+        shop_status: "redeemed",
+        review_status: "pending",
+        display_code: "QNQ-KEEP-REVW-C82Q",
+      }));
+      const signed = signApiRequest({
+        secret: Buffer.from(API_SECRET, "base64url"),
+        method: "POST",
+        target,
+        body,
+        clientId: "default",
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        nonce: randomBytes(32).toString("base64url"),
+      });
+      const posted = await fixture.app.request(target, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-perpay-signature-version": signed.version,
+          "x-perpay-client-id": signed.clientId,
+          "x-perpay-timestamp": signed.timestamp,
+          "x-perpay-nonce": signed.nonce,
+          "x-perpay-signature": signed.signature,
+        },
+        body,
+      });
+      const payload = await posted.json() as { data?: Record<string, unknown>; error?: { message?: string } };
+      assert.equal(posted.status, 200, JSON.stringify(payload));
+      assert.equal(payload.data?.review_status, "approved");
+      assert.equal(payload.data?.shop_status, "redeemed");
+      assert.equal(payload.data?.display_code, "QNQ-KEEP-REVW-C82Q");
+    });
+  });
 });

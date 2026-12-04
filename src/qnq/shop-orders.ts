@@ -455,8 +455,26 @@ export function applyShopStatusPatch(
         : input.patch.display_udid === ""
           ? null
           : normalizeDisplayUdid(input.patch.display_udid);
-    const reviewStatus: ReviewStatus =
-      input.patch.review_status ?? projected.review_status;
+    const displayCode = code ?? projected.display_code ?? null;
+    const hmac = input.actor.startsWith("api:");
+    let reviewStatus: ReviewStatus = input.patch.review_status ?? projected.review_status;
+    // HMAC bind/resume must not downgrade a redeem that admin already 审核通过.
+    // Review follows display_code (stock/redeem), not the payment order row.
+    if (hmac && input.patch.review_status === "pending") {
+      if (projected.review_status === "approved") {
+        reviewStatus = "approved";
+      } else if (displayCode) {
+        const sibling = connection
+          .prepare(
+            `SELECT 1 AS ok
+               FROM qnq_shop_orders
+              WHERE display_code = ? AND review_status = 'approved'
+              LIMIT 1`,
+          )
+          .get(displayCode) as { ok: number } | undefined;
+        if (sibling) reviewStatus = "approved";
+      }
+    }
     const closedAt = nextStatus === "closed" ? (projected.closed_at ? Date.parse(projected.closed_at) : input.now) : null;
     connection
       .prepare(
@@ -488,6 +506,15 @@ export function applyShopStatusPatch(
         input.actor.slice(0, 64),
         reviewStatus,
       );
+    if (input.patch.review_status !== undefined && displayCode && (!hmac || reviewStatus === "approved")) {
+      connection
+        .prepare(
+          `UPDATE qnq_shop_orders
+              SET review_status = ?, updated_at = ?, updated_by = ?
+            WHERE display_code = ?`,
+        )
+        .run(reviewStatus, input.now, input.actor.slice(0, 64), displayCode);
+    }
     const updated = loadShopRow(connection, input.orderId)!;
     return {
       ok: true,
