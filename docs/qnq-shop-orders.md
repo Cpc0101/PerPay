@@ -43,3 +43,16 @@ node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json
 - `GET` / `POST /api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment`（QNQ HMAC：读取或回写兑换码、UDID、已发卡/已兑换、审核状态）
 
 后台路径：`/admin/qnq/`（侧栏「全局管理 → 应用订单」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。
+
+## 应用列表（精选 catalog）
+
+侧栏「应用订单」旁的「应用列表」打开 `/admin/qnq-apps/`。列表只读全能签 `catalog.json`（精选应用），与 `GET /api/catalog` 同源。不要把「我的签名」用户上传并进精选。
+
+- 新增应用：上传 IPA，写入 `public/ipa/catalog/` 并追加 `catalog.json`
+- 更新版本：给已有 id 上传新 IPA，改 version / size / fileName
+
+配置：PerPay 环境变量 `QNQ_CATALOG_BASE_URL`（默认 `https://qnq.minocc.top`）和 `QNQ_ADMIN_TOKEN`（QNQ `ADMIN_TOKEN`）。
+
+- `GET /api/admin/v1/qnq/apps`
+- `POST /api/admin/v1/qnq/apps?id=&appName=&name=file.ipa`
+- `POST /api/admin/v1/qnq/apps/:id/ipa?name=file.ipa`
