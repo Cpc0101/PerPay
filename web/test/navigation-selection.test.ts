@@ -25,7 +25,7 @@ describe("navigation selection stays separate from the actual workspace", () => 
   });
 
   it.each([
-    "/", "/orders", "/orders/order-id", "/qnq", "/qnq/", "/skus", "/notifications", "/work-items",
+    "/", "/orders", "/orders/order-id", "/qnq", "/qnq/", "/qnq-apps", "/skus", "/notifications", "/work-items",
     "/settings", "/settings/display", "/sites/site_a/orders", "/sites/newish",
     "/system-old", "/system/details", "/reconciliation-old", "/sites/new/details",
   ])("does not treat %s as a global page with navigation memory", (pathname) => {
@@ -58,6 +58,7 @@ describe("fixed navigation sections and destinations", () => {
     ["/", "overview"], ["/sites/site_a", "overview"],
     ["/sites/site%2Ea/orders/order-id", "orders"], ["/orders/order-id", "orders"],
     ["/qnq", "qnq"], ["/sites/site_a/qnq", "qnq"],
+    ["/qnq-apps", "qnq-apps"], ["/sites/site_a/qnq-apps", "qnq-apps"],
     ["/skus", "skus"], ["/sites/site_a/skus", "skus"],
     ["/sites/site_a/notifications/delivery-id", "notifications"],
     ["/sites/site_a/reconciliation/exceptions/exception-id", "work-items"],
@@ -75,6 +76,7 @@ describe("fixed navigation sections and destinations", () => {
     ["overview", "/", "/sites/site_a"],
     ["orders", "/orders", "/sites/site_a/orders"],
     ["qnq", "/qnq", "/qnq"],
+    ["qnq-apps", "/qnq-apps", "/qnq-apps"],
     ["skus", "/skus", "/sites/site_a/skus"],
     ["work-items", "/work-items", "/sites/site_a/work-items"],
     ["notifications", "/notifications", "/sites/site_a/notifications"],

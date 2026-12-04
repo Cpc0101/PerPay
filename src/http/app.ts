@@ -172,6 +172,11 @@ import {
   renderShopError,
   renderShopLogin,
 } from "../tenants/shop-html.ts";
+import {
+  createQnqCatalogGateway,
+  QnqCatalogError,
+  type QnqCatalogGateway,
+} from "../qnq/catalog.ts";
 import { systemAnalytics } from "./system-analytics.ts";
 import { AdminOperationError } from "../database/admin-operation-store.ts";
 import { adminRefundMarks, adminRefundMarkHistory, refundMarkRequestSchema, setAdminRefundMark } from "../database/admin-refund-mark-store.ts";
@@ -325,6 +330,7 @@ export interface AppDependencies {
   readonly requestCheckoutVerification?: ((orderId: string) => CheckoutVerification | undefined) | undefined;
   readonly onOrderAvailable?: ((orderId: string) => void) | undefined;
   readonly sms?: SmsSender | undefined;
+  readonly qnqCatalog?: QnqCatalogGateway | null;
 }
 
 const disabledLedgerHealth = Object.freeze({
@@ -1564,6 +1570,58 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     return context.json({ data: { client_id: clientId, hostnames } });
   });
 
+  app.get("/api/admin/v1/qnq/apps", adminSession, async (context) => {
+    const apps = await requireQnqCatalog(dependencies).listApps();
+    return context.json({ data: apps });
+  });
+
+  app.post("/api/admin/v1/qnq/apps", adminSession, async (context) => {
+    if (dependencies.demoMode) throw new HttpApiError(403, "demo_read_only", "当前操作不可用。");
+    requireCurrentSession(context, dependencies.identity);
+    const query = new URL(context.req.url).searchParams;
+    const id = String(query.get("id") || "").trim();
+    const appName = String(query.get("appName") || "").trim();
+    const fileName = String(query.get("name") || "").trim();
+    const ipa = new Uint8Array(await context.req.arrayBuffer());
+    const subtitle = String(query.get("subtitle") || "").trim();
+    const minIOS = String(query.get("minIOS") || "").trim();
+    const icon = String(query.get("icon") || "").trim();
+    const releaseNote = String(query.get("releaseNote") || "").trim();
+    const source = String(query.get("source") || "").trim();
+    try {
+      const app = await requireQnqCatalog(dependencies).createApp({
+        id,
+        appName,
+        fileName,
+        ipa,
+        ...(subtitle ? { subtitle } : {}),
+        ...(minIOS ? { minIOS } : {}),
+        ...(icon ? { icon } : {}),
+        ...(releaseNote ? { releaseNote } : {}),
+        ...(source ? { source } : {}),
+      });
+      writeQnqCatalogAudit(dependencies, context, app, "create");
+      return context.json({ data: app });
+    } catch (error) {
+      throw qnqCatalogHttpError(error);
+    }
+  });
+
+  app.post("/api/admin/v1/qnq/apps/:appId/ipa", adminSession, async (context) => {
+    if (dependencies.demoMode) throw new HttpApiError(403, "demo_read_only", "当前操作不可用。");
+    requireCurrentSession(context, dependencies.identity);
+    const appId = String(context.req.param("appId") || "").trim();
+    const fileName = String(new URL(context.req.url).searchParams.get("name") || "").trim();
+    const ipa = new Uint8Array(await context.req.arrayBuffer());
+    try {
+      const app = await requireQnqCatalog(dependencies).updateIpa(appId, { fileName, ipa });
+      writeQnqCatalogAudit(dependencies, context, app, "update_ipa");
+      return context.json({ data: app });
+    } catch (error) {
+      throw qnqCatalogHttpError(error);
+    }
+  });
+
   registerEpayRoutes(app, dependencies, {
     adminSession, financialWrite, readJson, readBody: readBodyLimited,
     audit: context => {
@@ -2671,6 +2729,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     if (error instanceof z.ZodError) {
       return errorResponse(context, 422, "validation_failed", error.issues[0]?.message ?? "校验失败");
     }
+    if (error instanceof QnqCatalogError) return errorResponse(context, error.status, error.code, error.message);
     if (error instanceof AdminOperationError) return errorResponse(context, error.status, error.code, error.message);
     if (error instanceof ForwardedAddressError) {
       return errorResponse(
@@ -5211,6 +5270,41 @@ class HttpApiError extends Error {
 
 function serializeManualRecommendation(value: ManualRecommendation | null) {
   return value ? {amount_match: value.amountMatch, time_window_overlap: value.timeWindowOverlap, time_distance_milliseconds: value.timeDistanceMilliseconds} : null;
+}
+
+function requireQnqCatalog(dependencies: AppDependencies): QnqCatalogGateway {
+  const gateway = dependencies.qnqCatalog === undefined ? createQnqCatalogGateway() : dependencies.qnqCatalog;
+  if (!gateway) {
+    throw new HttpApiError(503, "settings_unavailable", "未配置全能签精选应用接口（QNQ_ADMIN_TOKEN）");
+  }
+  return gateway;
+}
+
+function writeQnqCatalogAudit(
+  dependencies: AppDependencies,
+  context: Context<AppEnvironment>,
+  app: { id: string; name: string; version: string },
+  op: "create" | "update_ipa",
+): void {
+  dependencies.database.write((connection) => {
+    appendAuditEvent(connection, {
+      occurredAt: dependencies.clock?.() ?? Date.now(),
+      actorType: "ADMIN",
+      actorId: context.get("adminSession").session.username,
+      action: "qnq.catalog_changed",
+      outcome: "SUCCESS",
+      subjectType: "qnq_catalog_app",
+      subjectId: app.id,
+      requestId: context.get("requestId"),
+      details: { op, id: app.id, name: app.name, version: app.version },
+    });
+  });
+}
+
+function qnqCatalogHttpError(error: unknown): HttpApiError | QnqCatalogError {
+  if (error instanceof QnqCatalogError || error instanceof HttpApiError) return error;
+  const message = error instanceof Error ? error.message : "全能签精选应用接口不可用";
+  return new QnqCatalogError(503, "settings_unavailable", message);
 }
 
 function scopedOrders(dependencies: AppDependencies, context: Context<AppEnvironment>): OrderService {

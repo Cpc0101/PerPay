@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Globe,
   LayoutDashboard,
+  LayoutGrid,
   ListChecks,
   ScrollText,
   Settings2,
@@ -54,6 +55,7 @@ export const navigation = [
   { section: "overview", url: "/", title: "总览", icon: LayoutDashboard },
   { section: "orders", url: "/orders", title: "订单", icon: ClipboardList },
   { section: "qnq", url: "/qnq", title: "应用订单", icon: Ticket },
+  { section: "qnq-apps", url: "/qnq-apps", title: "应用列表", icon: LayoutGrid },
   { section: "skus", url: "/skus", title: "租户 SKU", icon: Package },
   { section: "work-items", url: "/work-items", title: "待处理", icon: ListChecks },
   { section: "notifications", url: "/notifications", title: "通知", icon: Bell },
@@ -105,6 +107,7 @@ export function AppSidebar({
   const noticeItems = items.filter((item) => item.section === "notifications");
   const globalItems = items.filter((item) =>
     item.section === "qnq" ||
+    item.section === "qnq-apps" ||
     item.section === "skus" ||
     item.section === "settings" ||
     item.section === "sites" ||
