@@ -1280,17 +1280,22 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     const appName = String(query.get("appName") || "").trim();
     const fileName = String(query.get("name") || "").trim();
     const ipa = new Uint8Array(await context.req.arrayBuffer());
+    const subtitle = String(query.get("subtitle") || "").trim();
+    const minIOS = String(query.get("minIOS") || "").trim();
+    const icon = String(query.get("icon") || "").trim();
+    const releaseNote = String(query.get("releaseNote") || "").trim();
+    const source = String(query.get("source") || "").trim();
     try {
       const app = await requireQnqCatalog(dependencies).createApp({
         id,
         appName,
         fileName,
         ipa,
-        subtitle: String(query.get("subtitle") || "").trim() || undefined,
-        minIOS: String(query.get("minIOS") || "").trim() || undefined,
-        icon: String(query.get("icon") || "").trim() || undefined,
-        releaseNote: String(query.get("releaseNote") || "").trim() || undefined,
-        source: String(query.get("source") || "").trim() || undefined,
+        ...(subtitle ? { subtitle } : {}),
+        ...(minIOS ? { minIOS } : {}),
+        ...(icon ? { icon } : {}),
+        ...(releaseNote ? { releaseNote } : {}),
+        ...(source ? { source } : {}),
       });
       writeQnqCatalogAudit(dependencies, context, app, "create");
       return context.json({ data: app });
