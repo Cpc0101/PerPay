@@ -43,6 +43,13 @@ describe("alipayQrLaunchUrl amount prefill", () => {
     );
   });
 
+  it("does not attach amount queries to unique-cents 45t remote-collect tokens", () => {
+    assert.equal(
+      alipayQrLaunchUrl("https://qr.alipay.com/45t17136tla51tochihcw56", 2001),
+      "alipays://platformapi/startapp?saId=10000007&qrcode=https%3A%2F%2Fqr.alipay.com%2F45t17136tla51tochihcw56",
+    );
+  });
+
   it("rejects non-Alipay payloads even when an amount is supplied", () => {
     assert.equal(alipayQrLaunchUrl("javascript:alert(1)", 100), null);
     assert.equal(

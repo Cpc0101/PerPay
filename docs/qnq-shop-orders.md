@@ -43,3 +43,5 @@ node dist/qnq/import-history-cli.js --db /data/perpay.sqlite3 --from orders.json
 - `GET` / `POST /api/v1/orders/by-merchant-no/:merchantOrderNo/qnq-fulfillment`（QNQ HMAC：读取或回写兑换码、UDID、已发卡/已兑换、审核状态）
 
 后台路径：`/admin/qnq/`（侧栏「全局管理 → 应用订单」固定进这里；网站范围 `/admin/sites/:id/qnq/` 仍可用）。
+
+租户 SKU（`kind=qnq`）的店内结账仍创建原生 `payment_orders`，因此会出现在本列表。全能签网站 HMAC `/checkout` 不走手机号商店；价格可从公开 SKU 读取，见 [tenants.md](tenants.md)。

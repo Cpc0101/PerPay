@@ -11,6 +11,7 @@ import {
   ListChecks,
   ScrollText,
   Settings2,
+  Package,
   Ticket,
   WalletCards,
 } from "lucide-react";
@@ -53,6 +54,7 @@ export const navigation = [
   { section: "overview", url: "/", title: "总览", icon: LayoutDashboard },
   { section: "orders", url: "/orders", title: "订单", icon: ClipboardList },
   { section: "qnq", url: "/qnq", title: "应用订单", icon: Ticket },
+  { section: "skus", url: "/skus", title: "租户 SKU", icon: Package },
   { section: "work-items", url: "/work-items", title: "待处理", icon: ListChecks },
   { section: "notifications", url: "/notifications", title: "通知", icon: Bell },
   { section: "settings", url: "/settings", title: "设置", icon: Settings2 },
@@ -103,6 +105,7 @@ export function AppSidebar({
   const noticeItems = items.filter((item) => item.section === "notifications");
   const globalItems = items.filter((item) =>
     item.section === "qnq" ||
+    item.section === "skus" ||
     item.section === "settings" ||
     item.section === "sites" ||
     item.section === "reconciliation" ||

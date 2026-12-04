@@ -25,6 +25,7 @@
 | [Node.js 调用端示例](../examples/node-client/README.md) | 零依赖可运行示例，支持原生、易支付 V1 与 V2 模式 |
 | [使用与接口参考](../USAGE.md) | 工作原理、查账与冷却机制、原生 API 完整字段与后台操作 |
 | [应用订单（本 fork）](qnq-shop-orders.md) | 店主订单列表、店内状态与审核状态；兑换码与 UDID 仍留在全能签 |
+| [多租户 SKU 与手机号结账](tenants.md) | 网站即租户、hostname 解析、SKU 价格、OTP（`PERPAY_SMS_URL` 或 stub） |
 | [业务错误码与重试](integration-errors.md) | HTTP 错误码分类、重试规范与故障恢复 |
 | [签名计算测试向量](signature-vectors.md) | 多语言客户端实现签名与验签时的校验样例 |
 | [OpenAPI 规范](../openapi.yaml) | 完整的管理 API 与原生业务 API Schema 定义 |
