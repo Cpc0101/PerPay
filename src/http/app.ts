@@ -1549,7 +1549,9 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   const tenantClientId = (context: Context<AppEnvironment>) => context.get("adminSiteId");
   app.get("/api/admin/v1/skus", adminSession, (context) => {
     const clientId = tenantClientId(context);
-    return context.json({ data: tenants.listSkus(clientId).map(serializeTenantSku) });
+    const data = tenants.listSkus(clientId).map(serializeTenantSku);
+    if (clientId) return context.json({ data });
+    return context.json({ data, sites: tenants.listSkuSites() });
   });
   app.post("/api/admin/v1/skus", adminSession, financialWrite, async (context) => {
     const body = await readJson(context, createSkuInputSchema, MAX_JSON_BODY_BYTES);

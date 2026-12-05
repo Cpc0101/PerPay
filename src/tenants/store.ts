@@ -151,6 +151,20 @@ export class TenantStore {
     });
   }
 
+  /** Every live site, including those that do not have a SKU yet. */
+  listSkuSites(): Array<{ client_id: string; name: string }> {
+    return this.#database.read((connection) => {
+      const rows = connection
+        .prepare(
+          `SELECT client_id, json_extract(configuration, '$.name') AS name
+           FROM sites WHERE deleted_at IS NULL
+           ORDER BY name, client_id`,
+        )
+        .all() as Array<{ client_id: string; name: string | null }>;
+      return rows.map((row) => ({ client_id: row.client_id, name: row.name?.trim() || row.client_id }));
+    });
+  }
+
   /** Active SKUs for a public shop origin, matched by hostname binding or site return/notification origin. */
   listActiveSkusByOrigin(origin: string): TenantSku[] {
     let hostname = "";

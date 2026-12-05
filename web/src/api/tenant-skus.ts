@@ -28,10 +28,18 @@ async function readJson(response: Response): Promise<unknown> {
   return payload;
 }
 
-export async function listTenantSkus(clientId: string | null, signal?: AbortSignal): Promise<TenantSku[]> {
+export interface SkuSite {
+  client_id: string;
+  name: string;
+}
+
+export async function listTenantSkus(clientId: string | null, signal?: AbortSignal): Promise<{ skus: TenantSku[]; sites: SkuSite[] }> {
   const payload = await readJson(await fetch(`${prefix(clientId)}/skus`, { signal, headers: { accept: "application/json" } }));
-  const data = payload && typeof payload === "object" && "data" in payload ? (payload as { data: TenantSku[] }).data : [];
-  return Array.isArray(data) ? data : [];
+  const record = payload && typeof payload === "object" ? payload as { data?: TenantSku[]; sites?: SkuSite[] } : {};
+  return {
+    skus: Array.isArray(record.data) ? record.data : [],
+    sites: Array.isArray(record.sites) ? record.sites : [],
+  };
 }
 
 export async function createTenantSku(

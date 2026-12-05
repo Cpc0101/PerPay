@@ -29,6 +29,7 @@ import {
   EmptyTitle,
 } from "@/components/admin-empty";
 import { QueryView } from "@/components/request-state";
+import { Link } from "@/navigation";
 import { useWorkspace } from "@/workspace";
 import { workspaceScope } from "@/lib/workspace-scope";
 import { money } from "@/lib/format";
@@ -40,63 +41,60 @@ import {
   saveTenantHostnames,
   updateTenantSku,
   type SkuKind,
+  type SkuSite,
   type TenantSku,
 } from "@/api/tenant-skus";
 
-function SkuTables({
-  rows,
-  grouped,
-  onToggle,
-}: {
-  rows: TenantSku[];
-  grouped: boolean;
-  onToggle: (row: TenantSku) => void;
-}) {
-  const groups = new Map<string, TenantSku[]>();
-  for (const row of rows) {
-    const key = grouped ? (row.site_name || row.client_id) : "";
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+function skuGroups(rows: TenantSku[], sites: SkuSite[]): Array<{ clientId: string; label: string; rows: TenantSku[] }> {
+  const grouped = new Map<string, TenantSku[]>();
+  const labels = new Map<string, string>();
+  for (const site of sites) {
+    grouped.set(site.client_id, []);
+    labels.set(site.client_id, site.name);
   }
+  for (const row of rows) {
+    grouped.set(row.client_id, [...(grouped.get(row.client_id) ?? []), row]);
+    if (!labels.has(row.client_id)) labels.set(row.client_id, row.site_name || row.client_id);
+  }
+  return [...grouped.entries()]
+    .map(([clientId, group]) => ({ clientId, label: labels.get(clientId) || clientId, rows: group }))
+    .sort((left, right) => left.label.localeCompare(right.label, "zh"));
+}
+
+function SkuTable({ rows, onToggle }: { rows: TenantSku[]; onToggle: (row: TenantSku) => void }) {
   return (
-    <div className="flex flex-col gap-6">
-      {[...groups.entries()].map(([label, group]) => (
-        <section key={label || "current"} aria-label={label || "当前网站 SKU"}>
-          {grouped ? <h2 className="px-4 pb-2 text-sm font-medium">{label}</h2> : null}
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>编码</TableHead>
-                <TableHead>名称</TableHead>
-                <TableHead>价格</TableHead>
-                <TableHead>天数</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {group.map((row) => (
-                <TableRow key={row.sku_id}>
-                  <TableCell className="font-medium">{row.sku_code}</TableCell>
-                  <TableCell>{row.name}</TableCell>
-                  <TableCell>{money(row.amount_cents)}</TableCell>
-                  <TableCell>{row.duration_days ?? "—"}</TableCell>
-                  <TableCell>{row.kind === "qnq" ? "应用订单" : "仅收款"}</TableCell>
-                  <TableCell>
-                    <Badge variant={row.active ? "success" : "secondary"}>{row.active ? "在售" : "停售"}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Button size="sm" variant="outline" onClick={() => onToggle(row)}>
-                      {row.active ? "停售" : "上架"}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </section>
-      ))}
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>编码</TableHead>
+          <TableHead>名称</TableHead>
+          <TableHead>价格</TableHead>
+          <TableHead>天数</TableHead>
+          <TableHead>类型</TableHead>
+          <TableHead>状态</TableHead>
+          <TableHead />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow key={row.sku_id}>
+            <TableCell className="font-medium">{row.sku_code}</TableCell>
+            <TableCell>{row.name}</TableCell>
+            <TableCell>{money(row.amount_cents)}</TableCell>
+            <TableCell>{row.duration_days ?? "—"}</TableCell>
+            <TableCell>{row.kind === "qnq" ? "应用订单" : "仅收款"}</TableCell>
+            <TableCell>
+              <Badge variant={row.active ? "success" : "secondary"}>{row.active ? "在售" : "停售"}</Badge>
+            </TableCell>
+            <TableCell>
+              <Button size="sm" variant="outline" onClick={() => onToggle(row)}>
+                {row.active ? "停售" : "上架"}
+              </Button>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -183,7 +181,7 @@ export default function TenantSkus() {
         </div>
       </ListToolbarPart>
       <QueryView query={skus}>
-        {(rows) => (
+        {({ skus: rows, sites }) => (
           <>
             {message ? <p className="px-4 text-sm text-muted-foreground">{message}</p> : null}
             {error ? <p className="px-4 text-sm text-destructive">{error}</p> : null}
@@ -230,15 +228,33 @@ export default function TenantSkus() {
             ) : (
               <p className="px-4 py-3 text-sm text-muted-foreground">全部网站只按站点查看 SKU。选择一个网站后再新建。</p>
             )}
-            {rows.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>还没有 SKU</EmptyTitle>
-                </EmptyHeader>
-                <EmptyContent>每个业务网站自己的价格和商品。</EmptyContent>
-              </Empty>
+            {clientId ? (
+              rows.length === 0 ? (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>这个网站还没有 SKU</EmptyTitle>
+                  </EmptyHeader>
+                  <EmptyContent>用上面的表单新建。没有现成价格时列表保持为空。</EmptyContent>
+                </Empty>
+              ) : (
+                <SkuTable rows={rows} onToggle={(row) => toggle.mutate(row)} />
+              )
             ) : (
-              <SkuTables rows={rows} grouped={!clientId} onToggle={(row) => toggle.mutate(row)} />
+              <div className="flex flex-col gap-6">
+                {skuGroups(rows, sites).map((group) => (
+                  <section key={group.clientId} aria-label={group.label}>
+                    <h2 className="px-4 pb-2 text-sm font-medium">{group.label}</h2>
+                    {group.rows.length === 0 ? (
+                      <p className="px-4 pb-4 text-sm text-muted-foreground">
+                        还没有 SKU。
+                        <Link className="ml-2 underline" to={`/sites/${encodeURIComponent(group.clientId)}/skus`}>在此网站新建</Link>
+                      </p>
+                    ) : (
+                      <SkuTable rows={group.rows} onToggle={(row) => toggle.mutate(row)} />
+                    )}
+                  </section>
+                ))}
+              </div>
             )}
           </>
         )}
