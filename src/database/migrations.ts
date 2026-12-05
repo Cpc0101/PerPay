@@ -5229,6 +5229,7 @@ export const migrations: readonly Migration[] = [
         name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
         amount_cents INTEGER NOT NULL CHECK (amount_cents >= 1 AND amount_cents <= 9999999998),
         kind TEXT NOT NULL CHECK (kind IN ('generic', 'qnq')),
+        duration_days INTEGER CHECK (duration_days IS NULL OR (duration_days BETWEEN 1 AND 3650)),
         active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
         created_at INTEGER NOT NULL CHECK (created_at >= 0),
         updated_at INTEGER NOT NULL CHECK (updated_at >= 0),

@@ -15,6 +15,7 @@ export const skuCodeSchema = z
 export const skuNameSchema = z.string().trim().min(1).max(200);
 export const skuAmountSchema = z.number().int().min(1).max(9_999_999_998);
 export const skuKindSchema = z.enum(SKU_KINDS);
+export const skuDurationSchema = z.number().int().min(1).max(3650).nullable();
 
 export const createSkuInputSchema = z
   .object({
@@ -23,6 +24,7 @@ export const createSkuInputSchema = z
     name: skuNameSchema,
     amount_cents: skuAmountSchema,
     kind: skuKindSchema.default("generic"),
+    duration_days: skuDurationSchema.optional(),
     active: z.boolean().default(true),
   })
   .strict();
@@ -32,6 +34,7 @@ export const updateSkuInputSchema = z
     name: skuNameSchema.optional(),
     amount_cents: skuAmountSchema.optional(),
     kind: skuKindSchema.optional(),
+    duration_days: skuDurationSchema.optional(),
     active: z.boolean().optional(),
   })
   .strict()
@@ -40,6 +43,7 @@ export const updateSkuInputSchema = z
       value.name !== undefined ||
       value.amount_cents !== undefined ||
       value.kind !== undefined ||
+      value.duration_days !== undefined ||
       value.active !== undefined,
     { message: "至少需要一个可更新字段" },
   );
@@ -97,6 +101,8 @@ export interface TenantSku {
   readonly name: string;
   readonly amount_cents: number;
   readonly kind: SkuKind;
+  readonly duration_days: number | null;
+  readonly site_name: string | null;
   readonly active: boolean;
   readonly created_at: number;
   readonly updated_at: number;

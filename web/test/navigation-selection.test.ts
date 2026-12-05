@@ -75,8 +75,8 @@ describe("fixed navigation sections and destinations", () => {
   it.each([
     ["overview", "/", "/sites/site_a"],
     ["orders", "/orders", "/sites/site_a/orders"],
-    ["qnq", "/qnq", "/qnq"],
-    ["qnq-apps", "/qnq-apps", "/qnq-apps"],
+    ["qnq", "/qnq", "/sites/site_a/qnq"],
+    ["qnq-apps", "/qnq-apps", "/sites/site_a/qnq-apps"],
     ["skus", "/skus", "/sites/site_a/skus"],
     ["work-items", "/work-items", "/sites/site_a/work-items"],
     ["notifications", "/notifications", "/sites/site_a/notifications"],

@@ -46,6 +46,8 @@ interface SkuRow {
   name: string;
   amount_cents: number | bigint;
   kind: string;
+  duration_days: number | bigint | null;
+  site_name?: string | null;
   active: number | bigint;
   created_at: number | bigint;
   updated_at: number | bigint;
@@ -122,23 +124,56 @@ export class TenantStore {
   listSkus(clientId?: string, activeOnly = false): TenantSku[] {
     if (clientId) siteClientIdSchema.parse(clientId);
     return this.#database.read((connection) => {
+      const columns = `sku.sku_id, sku.client_id, sku.sku_code, sku.name, sku.amount_cents, sku.kind, sku.duration_days, sku.active, sku.created_at, sku.updated_at,
+              json_extract(site.configuration, '$.name') AS site_name`;
       const rows = (
         clientId
           ? connection
               .prepare(
-                `SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at
-                 FROM tenant_skus WHERE client_id = ? ${activeOnly ? "AND active = 1" : ""}
-                 ORDER BY sku_code`,
+                `SELECT ${columns}
+                 FROM tenant_skus AS sku
+                 LEFT JOIN sites AS site ON site.client_id = sku.client_id
+                 WHERE sku.client_id = ? ${activeOnly ? "AND sku.active = 1" : ""}
+                 ORDER BY sku.sku_code`,
               )
               .all(clientId)
           : connection
               .prepare(
-                `SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at
-                 FROM tenant_skus ${activeOnly ? "WHERE active = 1" : ""}
-                 ORDER BY client_id, sku_code`,
+                `SELECT ${columns}
+                 FROM tenant_skus AS sku
+                 LEFT JOIN sites AS site ON site.client_id = sku.client_id
+                 ${activeOnly ? "WHERE sku.active = 1" : ""}
+                 ORDER BY site_name, sku.client_id, sku.sku_code`,
               )
               .all()
       ) as unknown as SkuRow[];
+      return rows.map(mapSku);
+    });
+  }
+
+  /** Active SKUs for a public shop origin, matched by hostname binding or site return/notification origin. */
+  listActiveSkusByOrigin(origin: string): TenantSku[] {
+    let hostname = "";
+    try {
+      hostname = new URL(origin).hostname.toLowerCase();
+    } catch {
+      return [];
+    }
+    return this.#database.read((connection) => {
+      const rows = connection
+        .prepare(
+          `SELECT sku.sku_id, sku.client_id, sku.sku_code, sku.name, sku.amount_cents, sku.kind, sku.duration_days, sku.active, sku.created_at, sku.updated_at,
+                  json_extract(site.configuration, '$.name') AS site_name
+           FROM tenant_skus AS sku
+           JOIN sites AS site ON site.client_id = sku.client_id AND site.deleted_at IS NULL
+           WHERE sku.active = 1 AND (
+             lower(json_extract(site.configuration, '$.notification_origin')) = lower(?)
+             OR lower(json_extract(site.configuration, '$.return_origin')) = lower(?)
+             OR sku.client_id IN (SELECT client_id FROM tenant_hostnames WHERE hostname = ?)
+           )
+           ORDER BY sku.sku_code`,
+        )
+        .all(origin, origin, hostname) as unknown as SkuRow[];
       return rows.map(mapSku);
     });
   }
@@ -149,12 +184,12 @@ export class TenantStore {
         clientId
           ? connection
               .prepare(
-                "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ? AND client_id = ?",
+                "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ? AND client_id = ?",
               )
               .get(skuId, clientId)
           : connection
               .prepare(
-                "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
+                "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
               )
               .get(skuId)
       ) as unknown as SkuRow | undefined;
@@ -175,8 +210,8 @@ export class TenantStore {
       try {
         connection
           .prepare(
-            `INSERT INTO tenant_skus(sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO tenant_skus(sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             skuId,
@@ -185,6 +220,7 @@ export class TenantStore {
             parsed.name,
             parsed.amount_cents,
             parsed.kind,
+            parsed.duration_days ?? null,
             parsed.active ? 1 : 0,
             now,
             now,
@@ -198,7 +234,7 @@ export class TenantStore {
       return mapSku(
         connection
           .prepare(
-            "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
+            "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
           )
           .get(skuId) as unknown as SkuRow,
       );
@@ -223,6 +259,7 @@ export class TenantStore {
             name = coalesce(?, name),
             amount_cents = coalesce(?, amount_cents),
             kind = coalesce(?, kind),
+            duration_days = CASE WHEN ? = 1 THEN ? ELSE duration_days END,
             active = coalesce(?, active),
             updated_at = ?
            WHERE sku_id = ?`,
@@ -231,6 +268,8 @@ export class TenantStore {
           parsed.name ?? null,
           parsed.amount_cents ?? null,
           parsed.kind ?? null,
+          parsed.duration_days === undefined ? 0 : 1,
+          parsed.duration_days ?? null,
           parsed.active === undefined ? null : parsed.active ? 1 : 0,
           now,
           skuId,
@@ -238,7 +277,7 @@ export class TenantStore {
       return mapSku(
         connection
           .prepare(
-            "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
+            "SELECT sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at FROM tenant_skus WHERE sku_id = ?",
           )
           .get(skuId) as unknown as SkuRow,
       );
@@ -264,7 +303,7 @@ export class TenantStore {
     return this.#database.read((connection) => {
       const row = connection
         .prepare(
-          `SELECT sku_id, client_id, sku_code, name, amount_cents, kind, active, created_at, updated_at
+          `SELECT sku_id, client_id, sku_code, name, amount_cents, kind, duration_days, active, created_at, updated_at
            FROM tenant_skus WHERE client_id = ? AND sku_code = ? AND active = 1`,
         )
         .get(clientId, code) as unknown as SkuRow | undefined;
@@ -426,6 +465,8 @@ function mapSku(row: SkuRow): TenantSku {
     name: row.name,
     amount_cents: Number(row.amount_cents),
     kind: row.kind as SkuKind,
+    duration_days: row.duration_days == null ? null : Number(row.duration_days),
+    site_name: row.site_name == null ? null : String(row.site_name),
     active: Number(row.active) === 1,
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),

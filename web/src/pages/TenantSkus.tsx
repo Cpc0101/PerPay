@@ -40,17 +40,76 @@ import {
   saveTenantHostnames,
   updateTenantSku,
   type SkuKind,
+  type TenantSku,
 } from "@/api/tenant-skus";
+
+function SkuTables({
+  rows,
+  grouped,
+  onToggle,
+}: {
+  rows: TenantSku[];
+  grouped: boolean;
+  onToggle: (row: TenantSku) => void;
+}) {
+  const groups = new Map<string, TenantSku[]>();
+  for (const row of rows) {
+    const key = grouped ? (row.site_name || row.client_id) : "";
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      {[...groups.entries()].map(([label, group]) => (
+        <section key={label || "current"} aria-label={label || "当前网站 SKU"}>
+          {grouped ? <h2 className="px-4 pb-2 text-sm font-medium">{label}</h2> : null}
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>编码</TableHead>
+                <TableHead>名称</TableHead>
+                <TableHead>价格</TableHead>
+                <TableHead>天数</TableHead>
+                <TableHead>类型</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {group.map((row) => (
+                <TableRow key={row.sku_id}>
+                  <TableCell className="font-medium">{row.sku_code}</TableCell>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell>{money(row.amount_cents)}</TableCell>
+                  <TableCell>{row.duration_days ?? "—"}</TableCell>
+                  <TableCell>{row.kind === "qnq" ? "应用订单" : "仅收款"}</TableCell>
+                  <TableCell>
+                    <Badge variant={row.active ? "success" : "secondary"}>{row.active ? "在售" : "停售"}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Button size="sm" variant="outline" onClick={() => onToggle(row)}>
+                      {row.active ? "停售" : "上架"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export default function TenantSkus() {
   const location = useLocation();
   const workspace = useWorkspace();
   const clientId = workspaceScope(location.pathname).clientId ? workspace.clientId : null;
   const queryClient = useQueryClient();
-  const [code, setCode] = useState("iphone330");
-  const [name, setName] = useState("全能签 330 天");
-  const [amount, setAmount] = useState("20.00");
-  const [kind, setKind] = useState<SkuKind>("qnq");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [days, setDays] = useState("");
+  const [kind, setKind] = useState<SkuKind>("generic");
   const [hosts, setHosts] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -68,11 +127,16 @@ export default function TenantSkus() {
       const cents = Math.round(Number(amount) * 100);
       if (!clientId) throw new Error("请先选择业务网站");
       if (!Number.isSafeInteger(cents) || cents < 1) throw new Error("价格无效");
+      const duration = days.trim() === "" ? null : Number(days);
+      if (duration !== null && (!Number.isSafeInteger(duration) || duration < 1 || duration > 3650)) {
+        throw new Error("有效天数无效");
+      }
       return createTenantSku(clientId, {
-        sku_code: code,
-        name,
+        sku_code: code.trim(),
+        name: name.trim(),
         amount_cents: cents,
         kind,
+        duration_days: duration,
         active: true,
       });
     },
@@ -115,7 +179,7 @@ export default function TenantSkus() {
       <ListToolbarPart area="leading">
         <div className="flex min-w-0 items-center gap-2">
           <Package className="size-4 text-muted-foreground" />
-          <span className="truncate text-sm font-medium">租户 SKU</span>
+          <span className="truncate text-sm font-medium">SKU 管理</span>
         </div>
       </ListToolbarPart>
       <QueryView query={skus}>
@@ -134,6 +198,9 @@ export default function TenantSkus() {
                   </label>
                   <label className="grid gap-1 text-xs">价格（元）
                     <Input value={amount} onChange={(event) => setAmount(event.target.value)} className="w-24 bg-background" />
+                  </label>
+                  <label className="grid gap-1 text-xs">有效天数
+                    <Input value={days} onChange={(event) => setDays(event.target.value)} placeholder="365" className="w-24 bg-background" />
                   </label>
                   <label className="grid gap-1 text-xs">类型
                     <Select value={kind} onValueChange={(value) => setKind(value as SkuKind)}>
@@ -161,7 +228,7 @@ export default function TenantSkus() {
                 </div>
               </div>
             ) : (
-              <p className="px-4 text-sm text-muted-foreground">请先在左侧选择业务网站，再维护该租户的 SKU 和域名。</p>
+              <p className="px-4 py-3 text-sm text-muted-foreground">全部网站只按站点查看 SKU。选择一个网站后再新建。</p>
             )}
             {rows.length === 0 ? (
               <Empty>
@@ -171,36 +238,7 @@ export default function TenantSkus() {
                 <EmptyContent>每个业务网站自己的价格和商品。</EmptyContent>
               </Empty>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>编码</TableHead>
-                    <TableHead>名称</TableHead>
-                    <TableHead>价格</TableHead>
-                    <TableHead>类型</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => (
-                    <TableRow key={row.sku_id}>
-                      <TableCell className="font-medium">{row.sku_code}</TableCell>
-                      <TableCell>{row.name}</TableCell>
-                      <TableCell>{money(row.amount_cents)}</TableCell>
-                      <TableCell>{row.kind === "qnq" ? "应用订单" : "仅收款"}</TableCell>
-                      <TableCell>
-                        <Badge variant={row.active ? "success" : "secondary"}>{row.active ? "在售" : "停售"}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Button size="sm" variant="outline" onClick={() => toggle.mutate(row)}>
-                          {row.active ? "停售" : "上架"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <SkuTables rows={rows} grouped={!clientId} onToggle={(row) => toggle.mutate(row)} />
             )}
           </>
         )}

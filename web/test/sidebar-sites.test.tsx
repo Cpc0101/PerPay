@@ -294,22 +294,37 @@ function primaryLinks(container: HTMLElement) {
 }
 
 describe("business websites in the sidebar", () => {
+  it("puts 应用订单 and 应用列表 under 待处理 only while 全能签 is selected", async () => {
+    const qnq = site("site_qnq", "全能签");
+    mountSidebar({ path: "/sites/site_qnq/orders", sites: [siteA, qnq] });
+    const nav = await findSidebar();
+    await screen.findByRole("heading", { name: "本站订单", level: 1 });
+    await waitFor(() => expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "应用订单", "应用列表", "SKU 管理"]));
+    expect(within(nav).getByRole("link", { name: "应用订单" })).toHaveAttribute("href", "/sites/site_qnq/qnq");
+    expect(within(nav).getByRole("link", { name: "应用列表" })).toHaveAttribute("href", "/sites/site_qnq/qnq-apps");
+    expect(within(nav).getByRole("navigation", { name: "全局管理" })).not.toHaveTextContent("应用订单");
+    expect(within(nav).getByRole("navigation", { name: "全局管理" })).not.toHaveTextContent("应用列表");
+    expect(within(nav).getByRole("navigation", { name: "全局管理" })).not.toHaveTextContent("SKU 管理");
+  });
+
   it("opens legacy default-collapsed websites and toggles the whole row once per mouse or keyboard action", async () => {
     sessionStorage.setItem("perpay:sidebar-sites", JSON.stringify({ version: 1, context: "global", open: false }));
     const view = mountSidebar();
     await screen.findByRole("heading", { name: "全部订单", level: 1 });
     const nav = sidebar();
-    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "通知"]);
+    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "SKU 管理"]);
     const settings = within(nav).getByRole("navigation", { name: "设置导航" });
     const shared = within(nav).getByRole("navigation", { name: "全局管理" });
     expect(within(shared).getAllByRole("link")).toEqual(
-      ["网站管理", "对账", "运行状态", "审计日志"].map(name => within(shared).getByRole("link", { name })),
+      ["系统设置", "网站管理", "对账", "运行状态", "审计日志"].map(name => within(shared).getByRole("link", { name })),
     );
     expect(within(shared).getByRole("link", { name: "审计日志" })).toHaveAttribute("href", "/audit");
     expect(within(shared).queryByRole("link", { name: "支付宝流水" })).not.toBeInTheDocument();
     const manage = within(shared).getByRole("link", { name: "网站管理" });
     expect(manage).toHaveAttribute("href", "/sites");
-    expect(within(settings).getByRole("link", { name: "系统设置" })).toHaveAttribute("href", "/settings");
+    expect(within(shared).getByRole("link", { name: "系统设置" })).toHaveAttribute("href", "/settings");
+    expect(within(nav).queryByRole("link", { name: "应用订单" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "应用列表" })).not.toBeInTheDocument();
     expect(within(settings).queryByText("当前网站")).not.toBeInTheDocument();
     expect(settings).toHaveClass("border-t", "border-sidebar-border");
     expect(settings.closest("[data-slot=sidebar-footer]")).toContainElement(shared);
@@ -419,10 +434,10 @@ describe("business websites in the sidebar", () => {
     const view = mountSidebar({ path: "/sites/a/orders?q=original" });
     await screen.findByRole("heading", { name: "本站订单", level: 1 });
     const nav = sidebar();
-    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "通知"]);
+    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "SKU 管理"]);
     const settings = within(nav).getByRole("navigation", { name: "设置导航" });
     expect(within(settings).getByText("当前网站")).toBeVisible();
-    expect(within(settings).getByRole("link", { name: "网站设置" })).toHaveAttribute("href", "/sites/a/settings/basic");
+    expect(within(nav).getByRole("link", { name: "网站设置" })).toHaveAttribute("href", "/sites/a/settings/basic");
     expect(within(nav).getByRole("link", { name: "对账" })).toHaveAttribute("href", "/reconciliation?selected_site=a");
     expect(within(nav).getByRole("link", { name: "运行状态" })).toHaveAttribute("href", "/system?selected_site=a");
     expect(within(nav).getByRole("link", { name: "网站管理" })).toHaveAttribute("href", "/sites?selected_site=a");
@@ -446,7 +461,7 @@ describe("business websites in the sidebar", () => {
     await user.click(within(nav).getByRole("link", { name: "全部网站" }));
     await waitFor(() => expect(view.router.state.location.pathname).toBe("/notifications"));
     await screen.findByRole("heading", { name: "全部通知", level: 1 });
-    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "通知"]);
+    expect(primaryLinks(nav)).toEqual(["总览", "订单", "待处理", "SKU 管理"]);
     await waitFor(() => expect(within(nav).getByRole("link", { name: "网站 B" })).not.toHaveAttribute("aria-current"));
 
     await act(async () => { await view.router.navigate(-1); });

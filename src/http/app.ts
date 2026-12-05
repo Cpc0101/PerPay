@@ -5,7 +5,8 @@ import { siteOverview } from "./site-overview.ts";
 import { collectionCodeInputSchema, providerApplicationInputSchema, instanceDisplayInputSchema, isProductionProvider } from "../settings/model.ts";
 import { SiteError, type SiteStore } from "../sites/store.ts";
 import { registerEpayRoutes } from "../epay/http.ts";
-import { createReadStream } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { listHistoryArchives, readHistoryArchiveOrders, readHistoryArchiveOrder, readHistoryArchiveRecords, getHistoryArchiveDownload, deleteHistoryArchive, recoverDeletedHistoryArchives } from "../archive/store.ts";
 import { HistoryArchiveError } from "../archive/model.ts";
@@ -906,6 +907,22 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     return context.json({
       data: rows.map(serializeTenantSku),
     });
+  });
+  app.get("/api/public/v1/skus", (context) => {
+    const origin = new URL(context.req.url).searchParams.get("origin") ?? "";
+    if (!/^https:\/\/[A-Za-z0-9.-]+$/.test(origin)) {
+      throw new HttpApiError(422, "validation_failed", "请提供站点 origin");
+    }
+    const rows = tenants.listActiveSkusByOrigin(origin);
+    const skus = rows.length > 0
+      ? rows.map((sku) => ({
+        skuId: sku.sku_code,
+        name: sku.name,
+        amountCents: sku.amount_cents,
+        periodDays: sku.duration_days,
+      }))
+      : readTenantSkuFile(dependencies.config.dataDir, origin);
+    return context.json({ data: { origin, skus } });
   });
   app.get("/api/public/v1/shop/session", (context) => {
     const clientId = requireTenant(context);
@@ -3289,6 +3306,8 @@ function serializeTenantSku(sku: {
   name: string;
   amount_cents: number;
   kind: string;
+  duration_days: number | null;
+  site_name?: string | null;
   active: boolean;
   created_at: number;
   updated_at: number;
@@ -3296,14 +3315,37 @@ function serializeTenantSku(sku: {
   return {
     sku_id: sku.sku_id,
     client_id: sku.client_id,
+    site_name: sku.site_name ?? null,
     sku_code: sku.sku_code,
     name: sku.name,
     amount_cents: sku.amount_cents,
     kind: sku.kind,
+    duration_days: sku.duration_days,
     active: sku.active,
     created_at: new Date(sku.created_at).toISOString(),
     updated_at: new Date(sku.updated_at).toISOString(),
   };
+}
+
+function readTenantSkuFile(dataDir: string, origin: string): Array<{ skuId: string; name: string; amountCents: number; periodDays: number | null }> {
+  try {
+    const catalog = JSON.parse(readFileSync(resolve(dataDir, "tenant-skus.json"), "utf8")) as Record<string, unknown>;
+    const rows = catalog[origin];
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap((row) => {
+      if (!row || typeof row !== "object") return [];
+      const item = row as { skuId?: unknown; name?: unknown; amountCents?: unknown; periodDays?: unknown };
+      if (typeof item.skuId !== "string" || typeof item.name !== "string" || typeof item.amountCents !== "number") return [];
+      return [{
+        skuId: item.skuId,
+        name: item.name,
+        amountCents: item.amountCents,
+        periodDays: typeof item.periodDays === "number" ? item.periodDays : null,
+      }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 function csrfCookieName(secure: boolean): string {

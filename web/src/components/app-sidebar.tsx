@@ -33,6 +33,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+function isQnqSite(selection: { clientId: string | null; site?: { data?: { data?: { client_id?: string; configuration?: { name?: string } } } } }): boolean {
+  if (!selection.clientId) return false;
+  const site = selection.site?.data?.data;
+  const id = (site?.client_id ?? selection.clientId).toLowerCase();
+  const name = site?.configuration?.name ?? "";
+  return id.startsWith("qnq") || name === "全能签";
+}
+
 const SITE_MENU_STORAGE_KEY = "perpay:sidebar-sites";
 const SITE_MENU_STORAGE_VERSION = 2;
 type SiteMenuDisclosure = { context: string; open: boolean };
@@ -56,7 +64,7 @@ export const navigation = [
   { section: "orders", url: "/orders", title: "订单", icon: ClipboardList },
   { section: "qnq", url: "/qnq", title: "应用订单", icon: Ticket },
   { section: "qnq-apps", url: "/qnq-apps", title: "应用列表", icon: LayoutGrid },
-  { section: "skus", url: "/skus", title: "租户 SKU", icon: Package },
+  { section: "skus", url: "/skus", title: "SKU 管理", icon: Package },
   { section: "work-items", url: "/work-items", title: "待处理", icon: ListChecks },
   { section: "notifications", url: "/notifications", title: "通知", icon: Bell },
   { section: "settings", url: "/settings", title: "设置", icon: Settings2 },
@@ -103,12 +111,14 @@ export function AppSidebar({
     global: true,
     active: section === item.section,
   }));
-  const mainItems = items.filter((item) => item.section === "overview" || item.section === "orders" || item.section === "work-items");
+  const qnqSite = isQnqSite(selection);
+  const mainItems = [
+    ...items.filter((item) => item.section === "overview" || item.section === "orders" || item.section === "work-items"),
+    ...(qnqSite ? items.filter((item) => item.section === "qnq" || item.section === "qnq-apps") : []),
+    ...items.filter((item) => item.section === "skus"),
+  ];
   const noticeItems = items.filter((item) => item.section === "notifications");
   const globalItems = items.filter((item) =>
-    item.section === "qnq" ||
-    item.section === "qnq-apps" ||
-    item.section === "skus" ||
     item.section === "settings" ||
     item.section === "sites" ||
     item.section === "reconciliation" ||

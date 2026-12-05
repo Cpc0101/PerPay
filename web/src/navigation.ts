@@ -149,7 +149,7 @@ function localPath(path: string) { const scope = workspaceScope(path); return sc
 function isTransactionList(pathname: string, search: string) {
   return pathname === "/ledger" || (pathname === "/reconciliation" && !["conflicts", "exceptions"].includes(new URLSearchParams(search).get("tab") ?? ""));
 }
-const listLabels: Record<string, string> = { "/": "总览", "/orders": "订单列表", "/qnq": "应用订单", "/qnq-apps": "应用列表", "/notifications": "通知", "/work-items": "待处理", "/reconciliation": "对账", "/ledger": "支付宝流水", "/audit": "审计日志" };
+const listLabels: Record<string, string> = { "/": "总览", "/orders": "订单列表", "/qnq": "应用订单", "/qnq-apps": "应用列表", "/skus": "SKU 管理", "/notifications": "通知", "/work-items": "待处理", "/reconciliation": "对账", "/ledger": "支付宝流水", "/audit": "审计日志" };
 type ListReturn = { to: string; label: string; state?: unknown };
 function readListReturn(value: unknown): ListReturn | null {
   if (!value || typeof value !== "object") return null;

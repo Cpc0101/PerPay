@@ -110,8 +110,9 @@ function selectionSearch(search: string, clientId: string | null): string {
 }
 
 export function sidebarHref(section: NavigationSection, selection: WorkspaceScope): string {
-  if (section === "qnq") return "/qnq";
-  if (section === "qnq-apps") return "/qnq-apps";
+  if (section === "qnq" || section === "qnq-apps") {
+    return selection.clientId ? selection.base + "/" + section : "/" + section;
+  }
   if (section === "skus") return selection.clientId ? selection.base + "/skus" : "/skus";
   if (section === "reconciliation" || section === "ledger" || section === "system" || section === "audit" || section === "sites") {
     return "/" + section + selectionSearch("", selection.clientId);

@@ -5,10 +5,12 @@ export type SkuKind = "generic" | "qnq";
 export interface TenantSku {
   sku_id: string;
   client_id: string;
+  site_name?: string | null;
   sku_code: string;
   name: string;
   amount_cents: number;
   kind: SkuKind;
+  duration_days: number | null;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -34,7 +36,7 @@ export async function listTenantSkus(clientId: string | null, signal?: AbortSign
 
 export async function createTenantSku(
   clientId: string | null,
-  body: { client_id?: string; sku_code: string; name: string; amount_cents: number; kind: SkuKind; active: boolean },
+  body: { client_id?: string; sku_code: string; name: string; amount_cents: number; kind: SkuKind; duration_days: number | null; active: boolean },
 ): Promise<TenantSku> {
   const csrf = readCsrfToken();
   const payload = await readJson(await fetch(`${prefix(clientId)}/skus`, {
