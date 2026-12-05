@@ -913,13 +913,15 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     if (!/^https:\/\/[A-Za-z0-9.-]+$/.test(origin)) {
       throw new HttpApiError(422, "validation_failed", "请提供站点 origin");
     }
-    const rows = tenants.listActiveSkusByOrigin(origin);
+    const includeInactive = new URL(context.req.url).searchParams.get("all") === "1";
+    const rows = tenants.listActiveSkusByOrigin(origin, !includeInactive);
     const skus = rows.length > 0
       ? rows.map((sku) => ({
         skuId: sku.sku_code,
         name: sku.name,
         amountCents: sku.amount_cents,
         periodDays: sku.duration_days,
+        ...(includeInactive ? { active: sku.active } : {}),
       }))
       : readTenantSkuFile(dependencies.config.dataDir, origin);
     return context.json({ data: { origin, skus } });

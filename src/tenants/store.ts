@@ -165,8 +165,8 @@ export class TenantStore {
     });
   }
 
-  /** Active SKUs for a public shop origin, matched by hostname binding or site return/notification origin. */
-  listActiveSkusByOrigin(origin: string): TenantSku[] {
+  /** SKUs for a public shop origin, matched by hostname binding or site return/notification origin. */
+  listActiveSkusByOrigin(origin: string, activeOnly = true): TenantSku[] {
     let hostname = "";
     try {
       hostname = new URL(origin).hostname.toLowerCase();
@@ -180,7 +180,7 @@ export class TenantStore {
                   json_extract(site.configuration, '$.name') AS site_name
            FROM tenant_skus AS sku
            JOIN sites AS site ON site.client_id = sku.client_id AND site.deleted_at IS NULL
-           WHERE sku.active = 1 AND (
+           WHERE ${activeOnly ? "sku.active = 1 AND" : ""} (
              lower(json_extract(site.configuration, '$.notification_origin')) = lower(?)
              OR lower(json_extract(site.configuration, '$.return_origin')) = lower(?)
              OR sku.client_id IN (SELECT client_id FROM tenant_hostnames WHERE hostname = ?)
