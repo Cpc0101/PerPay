@@ -94,7 +94,21 @@ async function requestAnonymousManifest(image, version, fetchImpl) {
   return response;
 }
 
-export async function queryGhcrVersionTag(image, version, fetchImpl = globalThis.fetch) {
+export function registryFetch(fetchImpl = globalThis.fetch, username = process.env.REGISTRY_USER, token = process.env.REGISTRY_TOKEN) {
+  if (username === undefined && token === undefined) return fetchImpl;
+  if (!username || !token) throw new Error("GHCR username and token must both be provided");
+  return async (url, options = {}) => {
+    const target = new URL(url);
+    if (target.origin === "https://ghcr.io" && target.pathname === "/token") {
+      const headers = new Headers(options.headers);
+      headers.set("Authorization", "Basic " + Buffer.from(username + ":" + token).toString("base64"));
+      return await fetchImpl(url, { ...options, headers });
+    }
+    return await fetchImpl(url, options);
+  };
+}
+
+export async function queryGhcrVersionTag(image, version, fetchImpl = registryFetch()) {
   const response = await requestAnonymousManifest(image, version, fetchImpl);
   const status = response.status;
   await discard(response);
@@ -103,7 +117,7 @@ export async function queryGhcrVersionTag(image, version, fetchImpl = globalThis
   throw new Error(`GHCR manifest lookup returned unexpected HTTP ${status}`);
 }
 
-export async function queryGhcrManifestDigest(image, version, fetchImpl = globalThis.fetch) {
+export async function queryGhcrManifestDigest(image, version, fetchImpl = registryFetch()) {
   const response = await requestAnonymousManifest(image, version, fetchImpl);
   const status = response.status;
   const digest = response.headers.get("docker-content-digest");

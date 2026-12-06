@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE_NAME: ghcr.io/mashiro0619/perpay
+  IMAGE_NAME: ghcr.io/cpc0101/perpay
 
 jobs:
   verify:
@@ -110,6 +110,11 @@ jobs:
 
   publish:
     needs: [verify, ui]
+    outputs:
+      image: ${{ steps.release_image.outputs.image }}@${{ steps.release_image.outputs.image_digest }}
+    env:
+      REGISTRY_USER: ${{ github.actor }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -265,7 +270,7 @@ jobs:
           fi
 
           if ! tag_state="$(node scripts/registry-manifest-status.mjs "$IMAGE_NAME" "$RELEASE_VERSION")"; then
-            echo "::error::Make the GHCR package public in GitHub package settings, then rerun this release"
+            echo "::error::Check this repository Actions access to the GHCR package, then rerun this release"
             exit 1
           fi
           if [ "$tag_state" = exists ]; then
@@ -312,13 +317,13 @@ jobs:
           echo "image_digest=${image_digest}" >> "$GITHUB_OUTPUT"
           echo "image=${final_image}" >> "$GITHUB_OUTPUT"
 
-      - name: Require the fixed version image to be public
+      - name: Require the fixed version image to be readable
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           if ! public_digest="$(node scripts/registry-manifest-status.mjs "${IMAGE_NAME}" "${RELEASE_VERSION}" --digest)"; then
-            echo "::error::Make the GHCR package public in GitHub package settings, then rerun this release"
+            echo "::error::Check this repository Actions access to the GHCR package, then rerun this release"
             exit 1
           fi
           test "$public_digest" = "$RELEASE_IMAGE_DIGEST"
@@ -604,3 +609,36 @@ jobs:
             --title "PerPay $GITHUB_REF_NAME" \
             --notes-file release-notes.md \
             "${release_flags[@]}"
+
+  deploy:
+    needs: [verify, publish]
+    if: needs.verify.outputs.prerelease != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.verify.outputs.release_commit }}
+          persist-credentials: false
+      - name: Check deployment safety logic
+        run: python3 scripts/ci/test_deploy.py
+      - name: Deploy image using the existing server Compose configuration
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PROJECT: perpay
+          DEPLOY_SERVICE: app
+          DEPLOY_HEALTH_PATH: /healthz
+          DEPLOY_IMAGE: ${{ needs.publish.outputs.image }}
+          DEPLOY_REVISION: ${{ needs.verify.outputs.release_commit }}
+          DEPLOY_TAG: ${{ github.ref_name }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci/deploy.py

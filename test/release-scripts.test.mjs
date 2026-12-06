@@ -10,6 +10,7 @@ import { inspectComposeContract, replaceComposeImage } from "../scripts/compose-
 import { renderReleaseCompose } from "../scripts/render-release-compose.mjs";
 import { releasePolicy } from "../scripts/release-policy.mjs";
 import {
+  registryFetch,
   queryGhcrManifestDigest,
   queryGhcrVersionTag,
 } from "../scripts/registry-manifest-status.mjs";
@@ -194,7 +195,7 @@ test("the application image contains only the pinned Node runtime and applicatio
 
 test("release builds, scans, verifies, and publishes fixed and latest images", () => {
   const workflow = parse(releaseWorkflowText);
-  assert.deepEqual(Object.keys(workflow.jobs), ["verify", "ui", "publish"]);
+  assert.deepEqual(Object.keys(workflow.jobs), ["verify", "ui", "publish", "deploy"]);
   assert.deepEqual(workflow.jobs.publish.needs, ["verify", "ui"]);
   assert.equal(workflow.jobs.publish.if, undefined, "publication requires every dependency to pass");
   const ui = workflow.jobs.ui;
@@ -333,7 +334,7 @@ test("release builds, scans, verifies, and publishes fixed and latest images", (
   assert.doesNotMatch(releaseWorkflowText, /attest-build-provenance|\.sbom|candidate|bootstrap/iu);
   assert.equal(
     [...releaseWorkflowText.matchAll(/secrets\.([A-Za-z0-9_]+)/gu)].every(
-      (match) => match[1] === "GITHUB_TOKEN",
+      (match) => ["GITHUB_TOKEN", "DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_PORT", "DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS"].includes(match[1]),
     ),
     true,
   );
@@ -522,4 +523,45 @@ test("registry status rejects malformed authentication and input boundaries", as
       new Response(null, { status: 404 })),
     /latest or a canonical release version/u,
   );
+});
+
+
+test("production deployment follows verified stable publication without changing server configuration", () => {
+  const workflow = parse(releaseWorkflowText);
+  assert.deepEqual(workflow.jobs.deploy.needs, ["verify", "publish"]);
+  assert.equal(workflow.jobs.deploy.if, "needs.verify.outputs.prerelease != 'true'");
+  assert.equal(workflow.jobs.deploy.environment, "production");
+  assert.equal(workflow.env.IMAGE_NAME, "ghcr.io/cpc0101/perpay");
+  const step = workflow.jobs.deploy.steps.find(step => step.run === "python3 scripts/ci/deploy.py");
+  assert.equal(step.env.DEPLOY_IMAGE, "${{ needs.publish.outputs.image }}");
+  assert.equal(step.env.DEPLOY_REVISION, "${{ needs.verify.outputs.release_commit }}");
+  assert.equal(step.env.DEPLOY_PROJECT, "perpay");
+  assert.equal(step.env.DEPLOY_HEALTH_PATH, "/healthz");
+  assert.doesNotMatch(step.run, /install-server|nginx|rsync/);
+});
+
+test("fork release Compose changes the image repository only", () => {
+  const official = parse(renderReleaseCompose(validCompose, "1.2.3"));
+  const fork = parse(renderReleaseCompose(validCompose, "1.2.3", "ghcr.io/cpc0101/perpay"));
+  official["x-perpay-image"] = fork["x-perpay-image"];
+  for (const name of Object.keys(official.services)) official.services[name].image = fork.services[name].image;
+  assert.deepEqual(official, fork);
+  assert.equal(fork.services.app.image, "ghcr.io/cpc0101/perpay:1.2.3");
+  assert.throws(() => renderReleaseCompose(validCompose, "1.2.3", "docker.io/bad/image"));
+});
+
+
+test("private GHCR credentials are sent only to its token endpoint", async () => {
+  const calls = [];
+  const fetchImpl = registryFetch(async (url, options) => {
+    calls.push({ url: String(url), headers: new Headers(options.headers) });
+    return new Response(null, { status: 200 });
+  }, "ci-user", "secret-token");
+  await fetchImpl(new URL("https://ghcr.io/token?service=ghcr.io"), { headers: { Accept: "application/json" } });
+  await fetchImpl("https://ghcr.io/v2/cpc0101/perpay/manifests/1.2.3", { headers: { Accept: "application/json" } });
+  await fetchImpl("https://evil.invalid/token", {});
+  assert.equal(calls[0].headers.get("Authorization"), "Basic " + Buffer.from("ci-user:secret-token").toString("base64"));
+  assert.equal(calls[1].headers.get("Authorization"), null);
+  assert.equal(calls[2].headers.get("Authorization"), null);
+  assert.throws(() => registryFetch(globalThis.fetch, "ci-user", ""));
 });

@@ -47,6 +47,9 @@ jobs:
       # 只修复旧 latest 缺失架构清单的情况；不重建、不改固定标签、不跳过安全扫描。
       - name: Recover the validated latest image
         env:
+          IMAGE_NAME: ghcr.io/cpc0101/perpay
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ inputs.version }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { compareReleaseVersions, isStableReleaseVersion } from '../src/shared/release-version.ts';
 
 const REPOSITORY = 'Mashiro0619/PerPay';
-const IMAGE = 'ghcr.io/mashiro0619/perpay';
+const IMAGE = process.env.IMAGE_NAME || 'ghcr.io/mashiro0619/perpay';
 const REGISTRY = 'https://ghcr.io/v2/mashiro0619/perpay';
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const ACCEPT = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json';
